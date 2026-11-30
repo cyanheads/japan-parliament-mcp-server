@@ -1,0 +1,55 @@
+/** Public metadata and original Japanese text for an NDL speech. */
+
+import { z } from '@cyanheads/mcp-ts-core';
+
+import type { NdlSpeech } from '../ndl/ndl-schema.js';
+
+/** Speech outline row, also present in search and text mode. */
+export const SpeechMetadataSchema = z.object({
+  speech_id: z.string().describe('Canonical NDL speech ID.'),
+  speech_order: z.int().nonnegative().describe('Speech order within the sitting.'),
+  header: z.boolean().describe('Whether this is the order-zero record.'),
+  speaker: z.string().nullable().describe('Speaker name as supplied by NDL.'),
+  speaker_yomi: z
+    .string()
+    .nullable()
+    .describe('Japanese reading of the speaker name, if supplied.'),
+  speaker_group: z.string().nullable().describe('Speaker parliamentary group, if supplied.'),
+  speaker_position: z.string().nullable().describe('Speaker position, if supplied.'),
+  speaker_role: z.string().nullable().describe('Speaker role, if supplied.'),
+  start_page: z.int().nullable().describe('First PDF page of this speech, if supplied.'),
+  speech_url: z.string().describe('Official NDL URL for this speech.'),
+  character_count: z
+    .int()
+    .nonnegative()
+    .nullable()
+    .describe('Code points in the original text, or null for absent text.'),
+});
+
+/** A meeting speech row with full text in text mode. */
+export const SpeechTextSchema = SpeechMetadataSchema.extend({
+  text: z.string().nullable().describe('Verbatim NDL text, including an empty string or null.'),
+});
+
+/** Map speech metadata and count code points without altering the source text. */
+export function toSpeechMetadata(record: NdlSpeech): z.infer<typeof SpeechMetadataSchema> {
+  const text = record.speech ?? null;
+  return {
+    speech_id: record.speechID,
+    speech_order: record.speechOrder,
+    header: record.speechOrder === 0,
+    speaker: record.speaker ?? null,
+    speaker_yomi: record.speakerYomi ?? null,
+    speaker_group: record.speakerGroup ?? null,
+    speaker_position: record.speakerPosition ?? null,
+    speaker_role: record.speakerRole ?? null,
+    start_page: record.startPage ?? null,
+    speech_url: record.speechURL,
+    character_count: text === null ? null : Array.from(text).length,
+  };
+}
+
+/** Map a speech row with verbatim text, preserving the distinction between empty and absent. */
+export function toSpeechText(record: NdlSpeech): z.infer<typeof SpeechTextSchema> {
+  return { ...toSpeechMetadata(record), text: record.speech ?? null };
+}

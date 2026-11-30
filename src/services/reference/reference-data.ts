@@ -1,0 +1,144 @@
+/**
+ * @fileoverview Official Diet reference names and National Diet Library search guidance.
+ * @module services/reference/reference-data
+ */
+
+import { dietEras } from './diet-date.js';
+
+const ndlApi = {
+  name: '国会会議録検索システム',
+  url: 'https://kokkai.ndl.go.jp/api.html',
+};
+const ndlHelpUrl = 'https://kokkai.ndl.go.jp/help.html';
+
+/** The three official house filters and their accepted aliases. */
+export const housesReference = {
+  topic: 'houses' as const,
+  data: [
+    { house: 'representatives' as const, japanese_name: '衆議院', aliases: ['衆議院'] },
+    { house: 'councillors' as const, japanese_name: '参議院', aliases: ['参議院'] },
+    {
+      house: 'conference_committee' as const,
+      japanese_name: '両院協議会',
+      aliases: ['両院', '両院協議会'],
+    },
+  ],
+  source: ndlApi,
+};
+
+/** Era boundaries and date syntax for filters. */
+export const erasReference = {
+  topic: 'eras' as const,
+  data: {
+    eras: [...dietEras],
+    notes: [
+      '元年 means the first year of an era.',
+      'Month and day may use one digit, a leading zero, or a leading space.',
+      'Valid dates are returned as Gregorian YYYY-MM-DD.',
+    ],
+  },
+  source: { name: ndlApi.name, url: ndlHelpUrl },
+};
+
+/** The current statutory standing committees in the order of National Diet Act Article 41. */
+export const committeesReference = {
+  topic: 'standing_committees' as const,
+  data: [
+    ...[
+      '内閣委員会',
+      '総務委員会',
+      '法務委員会',
+      '外務委員会',
+      '財務金融委員会',
+      '文部科学委員会',
+      '厚生労働委員会',
+      '農林水産委員会',
+      '経済産業委員会',
+      '国土交通委員会',
+      '環境委員会',
+      '安全保障委員会',
+      '国家基本政策委員会',
+      '予算委員会',
+      '決算行政監視委員会',
+      '議院運営委員会',
+      '懲罰委員会',
+    ].map((meeting_name) => ({ house: 'representatives' as const, meeting_name })),
+    ...[
+      '内閣委員会',
+      '総務委員会',
+      '法務委員会',
+      '外交防衛委員会',
+      '財政金融委員会',
+      '文教科学委員会',
+      '厚生労働委員会',
+      '農林水産委員会',
+      '経済産業委員会',
+      '国土交通委員会',
+      '環境委員会',
+      '国家基本政策委員会',
+      '予算委員会',
+      '決算委員会',
+      '行政監視委員会',
+      '議院運営委員会',
+      '懲罰委員会',
+    ].map((meeting_name) => ({ house: 'councillors' as const, meeting_name })),
+  ],
+  source: { name: 'e-Gov 法令検索', url: 'https://laws.e-gov.go.jp/law/322AC1000000079' },
+};
+
+/** Matching and continuation rules for the MCP tools and their official source. */
+export const searchSyntaxReference = {
+  topic: 'search_syntax' as const,
+  data: {
+    rules: [
+      {
+        field: 'keywords',
+        rule: 'Japanese substring terms separated by whitespace use AND. Meeting search matches the sitting header. Speech search matches remarks. Use separate calls for OR. Quotes and standalone uppercase AND, OR, and NOT are rejected.',
+      },
+      {
+        field: 'speaker',
+        rule: 'Use a name substring or a legislator’s hiragana reading. Separate OR alternatives with spaces.',
+      },
+      {
+        field: 'meeting_name',
+        rule: 'Use an official meeting name, a substring, or a hiragana reading. Separate OR alternatives with spaces.',
+      },
+      {
+        field: 'speaker_group',
+        rule: 'Use a substring of the official parliamentary group name (会派).',
+      },
+      { field: 'speaker_position', rule: 'Use a substring of the speaker’s title.' },
+      {
+        field: 'house',
+        rule: 'Omit house to search the entire corpus. 両院 and 両院協議会 both select conference committees.',
+      },
+      {
+        field: 'from, until',
+        rule: 'Use inclusive Gregorian YYYY-MM-DD or a Japanese era date such as 令和元年5月1日. Dates are validated against their era boundaries and returned in Gregorian form.',
+      },
+      {
+        field: 'session_from, session_to, issue_from, issue_to',
+        rule: 'One endpoint selects that exact number. Two endpoints select the inclusive range.',
+      },
+      {
+        field: 'issue_id, speech_id',
+        rule: 'Copy the returned ID. An issue ID has 21 ASCII letters or digits. A speech ID adds an underscore and a 3- or 4-digit speech order.',
+      },
+      {
+        field: 'start, limit',
+        rule: 'For the next search page, pass next_start as start with the same filters and limit. Start defaults to 1. Limit defaults to 25 and is capped at 100.',
+      },
+      {
+        field: 'start_order, limit',
+        rule: 'For the next meeting text page, pass issue_id, include_text: true, next_order as start_order, and the same limit. A null continuation ends paging.',
+      },
+    ],
+    notes: [
+      'kokkai_search_speeches needs at least one search filter. kokkai_search_meetings with no filters returns the newest sitting headers.',
+      'NDL generally folds letter case, full- and half-width characters, hiragana and katakana, small and regular kana, and variant kanji. Use printed kanji numerals for numbers in remarks, such as 三十名.',
+      'Use kokkai_search_meetings to discover historical and special committee names.',
+    ],
+    help_url: ndlHelpUrl,
+  },
+  source: ndlApi,
+};

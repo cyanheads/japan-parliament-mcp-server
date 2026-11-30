@@ -1,0 +1,149 @@
+/** @fileoverview Discover sittings in chronological order through NDL's order-zero header records. */
+import { tool, z } from '@cyanheads/mcp-ts-core';
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
+import { AgendaSchema, extractAgenda } from '@/services/minutes/agenda.js';
+import { MeetingMetadataSchema, toMeetingMetadata } from '@/services/minutes/meeting-metadata.js';
+import { searchSpeeches } from '@/services/ndl/ndl-client.js';
+import { formatKokkaiResult } from '../format-kokkai-result.js';
+import {
+  appliedSchema,
+  makeSearch,
+  meetingInputSchema,
+  ndlSource,
+  pageShape,
+  readAnnotations,
+} from '../search-filters.js';
+
+export const searchMeetingsTool = tool('kokkai_search_meetings', {
+  description:
+    'Find National Diet sittings and their agendas, newest dated meetings first. Search a Japanese bill title in the header, or omit filters for recent sittings. Read a sitting by its issue_id with kokkai_get_meeting.',
+  annotations: readAnnotations,
+  input: meetingInputSchema,
+  output: z.object({
+    ...pageShape,
+    applied: appliedSchema
+      .extend({ speech_order: z.literal(0).describe('Order of the source header record.') })
+      .describe('Effective meeting filters and paging.'),
+    records: z
+      .array(
+        MeetingMetadataSchema.extend({
+          agenda: AgendaSchema.describe('Printed agenda extracted from the meeting header.'),
+        }).describe('One sitting or ancillary publication.'),
+      )
+      .describe('Matching sitting headers in source order.'),
+  }),
+  errors: [
+    {
+      reason: 'unsupported_keyword_syntax',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'Disallowed keyword operator or quote',
+      recovery:
+        'Use space-separated Japanese terms in kokkai_search_meetings. For OR, call kokkai_search_meetings separately for each alternative.',
+      thrownBy: 'service',
+      retryable: false,
+    },
+    {
+      reason: 'encoded_query_too_long',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'Encoded request above 2,000 bytes, or an upstream 19020 attributable to query length',
+      recovery:
+        'Shorten the Japanese terms or split the filters into separate calls to kokkai_search_meetings.',
+      thrownBy: 'service',
+      retryable: false,
+    },
+    {
+      reason: 'invalid_filter',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'Invalid date or range, NDL 19011–19014, 19018–19019, 19025 or 19028 where attributable to caller filters',
+      recovery:
+        'Check kokkai_list_reference with topic search_syntax and call kokkai_search_meetings with corrected filters.',
+      thrownBy: 'service',
+      retryable: false,
+    },
+    {
+      reason: 'stale_start',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'NDL 19004 for a continuation position',
+      recovery: 'Restart kokkai_search_meetings at start 1 and use the returned next_start values.',
+      thrownBy: 'service',
+      retryable: false,
+    },
+    {
+      reason: 'pacer_shed',
+      code: JsonRpcErrorCode.RateLimited,
+      when: 'No queue capacity or queue time exhausted',
+      recovery: 'Wait for retryAfter seconds before calling kokkai_search_meetings again.',
+      thrownBy: 'service',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_busy',
+      code: JsonRpcErrorCode.RateLimited,
+      when: 'NDL 19001 or HTTP 429 after any retry',
+      recovery: 'Wait for retryAfter seconds before calling kokkai_search_meetings again.',
+      thrownBy: 'service',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_timeout',
+      code: JsonRpcErrorCode.Timeout,
+      when: 'Network or call deadline exhausted',
+      recovery: 'Call kokkai_search_meetings again after the source has had time to respond.',
+      thrownBy: 'service',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_unavailable',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'Network failure after retries or transient HTTP outage',
+      recovery: 'Call kokkai_search_meetings again when the source is available.',
+      thrownBy: 'service',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_access_denied',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'HTTP 403 or an access-denied page',
+      recovery: 'Wait for source access to recover before calling kokkai_search_meetings again.',
+      thrownBy: 'service',
+      retryable: false,
+    },
+    {
+      reason: 'upstream_response_invalid',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'Bad success schema, unknown diagnostics, or rejection of server-generated controls such as 19005/19006/19027',
+      recovery: 'Use kokkai_search_meetings again when the source response is available.',
+      thrownBy: 'service',
+      retryable: false,
+    },
+  ],
+  async handler(input, ctx) {
+    const { params, applied, notices } = makeSearch(input, 'meetings');
+    const page = await searchSpeeches(params, ctx.signal);
+    const records = page.speechRecord.map((row) => ({
+      ...toMeetingMetadata(row),
+      agenda: extractAgenda(row.speech),
+    }));
+    if (records.length === 0)
+      notices.push(
+        'No matching sittings. For words spoken in the debate, use kokkai_search_speeches. To check current committee names, use kokkai_list_reference with topic standing_committees.',
+      );
+    if (records.some((row) => row.ocr))
+      notices.push('Check machine-read text against the source PDF when available.');
+    if (records.some((row) => row.agenda.status !== 'extracted'))
+      notices.push(
+        'An agenda was unavailable in one or more headers. Consult the original minutes or PDF.',
+      );
+    return {
+      source: ndlSource,
+      applied: { ...applied, start: page.startRecord, speech_order: 0 as const },
+      total: page.numberOfRecords,
+      returned: page.numberOfReturn,
+      next_start: page.nextRecordPosition,
+      truncated: page.nextRecordPosition !== null,
+      records,
+      notices,
+    };
+  },
+  format: formatKokkaiResult,
+});

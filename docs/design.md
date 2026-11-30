@@ -133,7 +133,7 @@ Declare these error contracts on the relevant tools. The table fixes recovery te
 | `missing_search_condition` | `ValidationError` | No effective speech filter, or unexpected NDL 19007 on speech search | Add a Japanese keyword, speaker, meeting, or date filter and call kokkai_search_speeches again. | false |
 | `unsupported_keyword_syntax` | `ValidationError` | Disallowed keyword operator or quote | Use space-separated Japanese terms in {tool}. For OR, call {tool} separately for each alternative. | false |
 | `encoded_query_too_long` | `ValidationError` | Encoded request above 2,000 bytes, or an upstream 19020 attributable to query length | Shorten the Japanese terms or split the filters into separate calls to {tool}. | false |
-| `invalid_filter` | `ValidationError` | Invalid date or range, NDL 19011–19014, 19018–19019, 19024, 19025 or 19028 where attributable to caller filters | Check kokkai_list_reference with topic search_syntax and call {tool} with corrected filters. | false |
+| `invalid_filter` | `ValidationError` | Invalid date or range, NDL 19011–19014, 19018–19019, 19025 or 19028 where attributable to caller filters | Check kokkai_list_reference with topic search_syntax and call {tool} with corrected filters. | false |
 | `invalid_identifier` | `ValidationError` | Invalid ID shape, or 19026/19036 attributable to a supplied ID | Copy the issue_id from kokkai_search_meetings or the speech_id from kokkai_search_speeches. | false |
 | `invalid_lookup_options` | `ValidationError` | Conflicting get-meeting IDs, mode, or page controls | Call kokkai_get_meeting with exactly one ID. For an issue_id, set include_text to true before supplying page controls. | false |
 | `stale_start` | `ValidationError` | NDL 19004 for a continuation position | Restart {tool} at start 1 and use the returned next_start values. | false |
@@ -142,7 +142,7 @@ Declare these error contracts on the relevant tools. The table fixes recovery te
 | `upstream_timeout` | `Timeout` | Network or call deadline exhausted | Call {tool} again after the source has had time to respond. | true |
 | `upstream_unavailable` | `ServiceUnavailable` | Network failure after retries or transient HTTP outage | Call {tool} again when the source is available. | true |
 | `upstream_access_denied` | `ServiceUnavailable` | HTTP 403 or an access-denied page | Wait for source access to recover before calling {tool} again. | false |
-| `upstream_response_invalid` | `ServiceUnavailable` | Bad success schema, unknown diagnostics, or rejection of server-generated controls such as 19005/19006/19027 | Use {tool} again when the source response is available. | false |
+| `upstream_response_invalid` | `ServiceUnavailable` | Bad success schema, unknown diagnostics, or rejection of server-generated controls such as 19005/19006/19024/19027 | Use {tool} again when the source response is available. | false |
 | `session_table_invalid` | `ServiceUnavailable` | Sessions HTML is unparseable or has mismatched rows | Consult the House of Representatives session table and call kokkai_list_reference with topic sessions when the table is available. | false |
 
 Return `retryAfter` in whole seconds for busy and queue sheds, with `queueDepth` on sheds. A stale continuation can include the total only when NDL supplies it or it is already known for that exact query. Local validation messages name the rejected field and expected form. Include numeric upstream codes when recognized, and keep internal causes on the server. Caller cancellation is `RequestCancelled`, with no application retry.

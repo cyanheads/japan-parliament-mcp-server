@@ -1,0 +1,553 @@
+/** @fileoverview Caller contracts for searching and reading National Diet minutes. */
+import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { getMeetingTool } from '@/mcp-server/tools/definitions/get-meeting.tool.js';
+import { searchMeetingsTool } from '@/mcp-server/tools/definitions/search-meetings.tool.js';
+import { searchSpeechesTool } from '@/mcp-server/tools/definitions/search-speeches.tool.js';
+import { expectSourceData, resultText } from './result-assertions.js';
+
+const issueID = '121905261X00120251101';
+const meetingURL = `https://kokkai.ndl.go.jp/#/${issueID}`;
+const pdfURL = 'https://kokkai.ndl.go.jp/minutes/pdf/sample.pdf';
+const fetch = vi.fn<typeof globalThis.fetch>();
+const head =
+  '　○本日の会議に付した案件：\r\n　○第一号議案\r\n　　（提出者）\r\n　一、第二号議案\r\n午後一時開議\r\n　発言本文';
+
+function speech(speechOrder: number, body?: string | null) {
+  const speechID = `${issueID}_${String(speechOrder).padStart(3, '0')}`;
+  return {
+    speechID,
+    speechOrder,
+    speech: body,
+    speechURL: `https://kokkai.ndl.go.jp/#/${speechID}`,
+  };
+}
+
+function meeting() {
+  return {
+    issueID,
+    imageKind: '会議録',
+    session: 219,
+    nameOfHouse: '参議院',
+    nameOfMeeting: '予算委員会',
+    issue: '第1号',
+    date: '2025-11-01',
+    closing: null,
+    meetingURL,
+    pdfURL,
+  };
+}
+
+function counts(total: number, returned: number, start = 1, next: number | null = null) {
+  return {
+    numberOfRecords: total,
+    numberOfReturn: returned,
+    startRecord: start,
+    nextRecordPosition: next,
+  };
+}
+
+function request(index = 0) {
+  return new URL(String(fetch.mock.calls[index]?.[0]));
+}
+
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
+});
+
+beforeEach(() => {
+  fetch.mockReset();
+  fetch.mockImplementation(() => {
+    throw new Error('Unexpected fetch');
+  });
+  vi.stubGlobal('fetch', fetch);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+afterAll(() => {
+  vi.useRealTimers();
+});
+
+async function settle<T>(operation: Promise<T>): Promise<T> {
+  await vi.advanceTimersByTimeAsync(3000);
+  return operation;
+}
+
+it('maps speech filters and continues a complete 100-hit source page', async () => {
+  const original = `${'前'.repeat(145)}ＡＢＣ${'𠮷'.repeat(495)}`;
+  const hits = Array.from({ length: 100 }, (_, index) => ({
+    ...meeting(),
+    ...speech(index + 1, index === 0 ? original : null),
+    speaker: index === 0 ? '山田太郎' : '山田花子',
+    speakerGroup: '日本会',
+    speakerPosition: '委員長',
+    speakerRole: '参考人',
+  }));
+  fetch
+    .mockResolvedValueOnce(Response.json({ ...counts(101, 100, 1, 101), speechRecord: hits }))
+    .mockResolvedValueOnce(
+      Response.json({
+        ...counts(101, 1, 101),
+        speechRecord: [{ ...meeting(), ...speech(101, '') }],
+      }),
+    );
+  const filters = {
+    keywords: ' abc　法案 ',
+    house: ' 両院 ',
+    meeting_name: '予算 決算',
+    from: '令和元年 5月 1日',
+    until: '令和7年11月1日',
+    session_to: 219,
+    issue_from: 0,
+    issue_to: 1,
+    closing_only: true,
+    issue_id: issueID,
+    speaker: '山田 やまだ',
+    speaker_group: '日本会',
+    speaker_position: '委員',
+    speaker_role: '参考人',
+    limit: 200,
+  };
+  const first = await settle(runToolContract(searchSpeechesTool, filters));
+  expectSourceData(first);
+  expect(request().pathname).toBe('/api/speech');
+  expect(Object.fromEntries(request().searchParams)).toEqual({
+    any: 'abc 法案',
+    nameOfHouse: '両院協議会',
+    nameOfMeeting: '予算 決算',
+    from: '2019-05-01',
+    until: '2025-11-01',
+    sessionTo: '219',
+    issueFrom: '0',
+    issueTo: '1',
+    closing: 'true',
+    issueID,
+    speaker: '山田 やまだ',
+    speakerGroup: '日本会',
+    speakerPosition: '委員',
+    speakerRole: '参考人',
+    searchRange: '本文',
+    startRecord: '1',
+    maximumRecords: '100',
+    recordPacking: 'json',
+  });
+  expect(first.structuredContent).toMatchObject({
+    total: 101,
+    returned: 100,
+    next_start: 101,
+    truncated: true,
+    applied: { house: 'conference_committee', keyword_scope: 'speech_body', limit: 100 },
+    page_matches: {
+      speaker: [
+        { value: '山田太郎', count: 1 },
+        { value: '山田花子', count: 99 },
+      ],
+    },
+    notices: ['Limit was reduced to 100.'],
+  });
+  const { records, next_start: start } = searchSpeechesTool.output.parse(first.structuredContent);
+  expect(records).toHaveLength(100);
+  expect(records[0]).toMatchObject({
+    character_count: 643,
+    closing: null,
+    body: {
+      kind: 'excerpt',
+      basis: 'match',
+      cut: true,
+      edited_by: 'japan-parliament-mcp-server',
+      text: `${'前'.repeat(120)}ＡＢＣ${'𠮷'.repeat(357)}`,
+    },
+  });
+  expect(records[99]).toMatchObject({ body: { kind: 'unavailable', text: null } });
+  if (start === null) throw new Error('Expected a continuation');
+  const next = await settle(runToolContract(searchSpeechesTool, { ...filters, start }));
+  expectSourceData(next);
+  expect(request(1).searchParams.get('startRecord')).toBe('101');
+  expect(next.structuredContent).toMatchObject({
+    returned: 1,
+    next_start: null,
+    truncated: false,
+    records: [{ speaker: null, character_count: 0, body: { kind: 'unavailable', text: '' } }],
+  });
+});
+
+it('includes pagination recovery when NDL rejects a stale search continuation', async () => {
+  fetch.mockResolvedValueOnce(
+    Response.json({ message: '(19004) stale position' }, { status: 400 }),
+  );
+  const result = await settle(runToolContract(searchMeetingsTool, { start: 200 }));
+  const recovery =
+    'Restart kokkai_search_meetings at start 1 and use the returned next_start values.';
+  expect(result).toMatchObject({
+    isError: true,
+    structuredContent: {
+      error: { data: { reason: 'stale_start', retryable: false, recovery: { hint: recovery } } },
+    },
+  });
+  expect(resultText(result)).toContain(recovery);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('uses encoded query bytes including record packing at the exact 2,000-byte boundary', async () => {
+  fetch.mockResolvedValueOnce(Response.json(counts(0, 0)));
+  const keywords = `${'法'.repeat(212)}${'a'.repeat(6)}`;
+  const accepted = await settle(runToolContract(searchSpeechesTool, { keywords }));
+  expectSourceData(accepted);
+  expect(request().search.length - 1).toBe(2000);
+
+  const refused = await runToolContract(searchSpeechesTool, { keywords: `${keywords}a` });
+  expect(refused).toMatchObject({
+    isError: true,
+    structuredContent: {
+      error: { data: { reason: 'encoded_query_too_long', encoded_bytes: 2001, max_bytes: 2000 } },
+    },
+  });
+  expect(resultText(refused)).toContain('2,000 bytes');
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('serves exact full text, blank optional enum fields, and order-zero metadata without keywords', async () => {
+  const body = '　○開会\r\n~~~~\r\n';
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      ...counts(3, 3),
+      speechRecord: [
+        { ...meeting(), ...speech(0, body) },
+        { ...meeting(), ...speech(1, '') },
+        { ...meeting(), ...speech(2) },
+      ],
+    }),
+  );
+  const result = await settle(
+    runToolContract(searchSpeechesTool, {
+      house: ' ',
+      speaker_role: '　',
+      keywords: '',
+      issue_id: issueID,
+      include_full_text: true,
+    }),
+  );
+  expectSourceData(result);
+  expect(request().searchParams.has('searchRange')).toBe(false);
+  expect(request().searchParams.has('speakerRole')).toBe(false);
+  expect(result.structuredContent).toMatchObject({
+    applied: { keyword_scope: null, include_full_text: true },
+    records: [
+      { header: true, speaker: null, body: { kind: 'full', text: body } },
+      { header: false, character_count: 0, body: { kind: 'full', text: '' } },
+      { header: false, character_count: null, body: { kind: 'full', text: null } },
+    ],
+  });
+});
+
+it('returns ordered search guidance for a zero-result envelope that omits rows', async () => {
+  fetch.mockResolvedValueOnce(Response.json(counts(0, 0)));
+  const result = await settle(
+    runToolContract(searchSpeechesTool, {
+      keywords: 'Example １',
+      speaker_group: '日本会',
+    }),
+  );
+  expectSourceData(result);
+  expect(result.structuredContent).toMatchObject({
+    total: 0,
+    returned: 0,
+    next_start: null,
+    records: [],
+    notices: [
+      expect.stringContaining('No matching speeches'),
+      expect.stringContaining('Try Japanese keywords'),
+      expect.stringContaining('printed kanji numerals'),
+      expect.stringContaining('official Japanese 会派'),
+      expect.stringContaining('kokkai_search_meetings'),
+    ],
+  });
+});
+
+it.each([
+  [
+    { keywords: ' ', speaker_role: ' ', closing_only: true },
+    'missing_search_condition',
+    'Japanese keyword',
+  ],
+  [{ keywords: '法案 ＯＲ 予算' }, 'unsupported_keyword_syntax', 'space-separated Japanese terms'],
+  [{ keywords: '予'.repeat(230) }, 'encoded_query_too_long', 'Shorten the Japanese terms'],
+  [{ from: '平成31年5月1日' }, 'invalid_filter', 'search_syntax'],
+  [{ from: '2025-02-30' }, 'invalid_filter', 'search_syntax'],
+  [{ issue_from: 5, issue_to: 1 }, 'invalid_filter', 'search_syntax'],
+  [{ issue_id: 'https://kokkai.ndl.go.jp/' }, 'invalid_identifier', 'issue_id'],
+  [{ house: 'unknown' }, 'invalid_arguments', 'house'],
+])('rejects invalid speech arguments %j before fetch', async (input, reason, guidance) => {
+  const result = await runToolContract(searchSpeechesTool, input);
+  expect(result).toMatchObject({
+    isError: true,
+    structuredContent: { error: { data: { reason } } },
+  });
+  expect(resultText(result)).toContain(guidance);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('retrieves header records without a date predicate and preserves multiline printed agenda entries', async () => {
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      ...counts(3, 3),
+      speechRecord: [
+        { ...meeting(), session: 144, ...speech(0, head) },
+        { ...meeting(), imageKind: '目次', date: null, pdfURL: null, ...speech(0, null) },
+        { ...meeting(), ...speech(0, '○出席委員') },
+      ],
+    }),
+  );
+  const result = await settle(
+    runToolContract(searchMeetingsTool, { meeting_name: '', house: ' ' }),
+  );
+  expectSourceData(result);
+  expect(Object.fromEntries(request().searchParams)).toEqual({
+    maximumRecords: '25',
+    recordPacking: 'json',
+    speechNumber: '0',
+    startRecord: '1',
+  });
+  expect(result.structuredContent).toMatchObject({
+    applied: { keyword_scope: null, speech_order: 0 },
+    notices: [
+      expect.stringContaining('machine-read'),
+      expect.stringContaining('original minutes or PDF'),
+    ],
+    records: [
+      {
+        ocr: true,
+        pdf_url: pdfURL,
+        agenda: {
+          status: 'extracted',
+          items: ['　○第一号議案\r\n　　（提出者）', '　一、第二号議案'],
+          edited_by: 'japan-parliament-mcp-server',
+        },
+      },
+      {
+        ocr: true,
+        date: null,
+        pdf_url: null,
+        agenda: { status: 'header_unavailable', items: [], edited_by: null },
+      },
+      { ocr: false, agenda: { status: 'not_listed', items: [], edited_by: null } },
+    ],
+  });
+  expect(resultText(result)).toContain(`](<${pdfURL}>)`);
+});
+
+it('searches only the meeting header and returns a normal miss', async () => {
+  fetch.mockResolvedValueOnce(Response.json(counts(0, 0)));
+  const result = await settle(runToolContract(searchMeetingsTool, { keywords: '法案' }));
+  expectSourceData(result);
+  expect(request().searchParams.get('searchRange')).toBe('冒頭');
+  expect(result.structuredContent).toMatchObject({
+    total: 0,
+    returned: 0,
+    next_start: null,
+    records: [],
+    applied: { keyword_scope: 'meeting_header', speech_order: 0 },
+    notices: [expect.stringContaining('kokkai_search_speeches')],
+  });
+});
+
+it('rejects a malformed result envelope and exposes only safe recovery', async () => {
+  fetch.mockResolvedValueOnce(
+    Response.json({ ...counts(1, 1), prose: 'Upstream private fixture' }),
+  );
+  const result = await settle(
+    runToolContract(searchMeetingsTool, { keywords: '表示しない検索語' }),
+  );
+  expect(result).toMatchObject({
+    isError: true,
+    structuredContent: {
+      error: {
+        data: {
+          reason: 'upstream_response_invalid',
+          retryable: false,
+        },
+      },
+    },
+  });
+  expect(resultText(result)).toContain(
+    'Use kokkai_search_meetings again when the source response is available.',
+  );
+  expect(resultText(result)).not.toMatch(/Upstream private fixture|表示しない検索語/);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('returns the complete nested outline and follows real speech orders across text pages', async () => {
+  const firstText = '　○発言\r\n第二行\r\n';
+  const rows = Array.from({ length: 501 }, (_, index) => speech(index + 2, '発言')).reverse();
+  rows.push(speech(1, firstText), speech(0, head));
+  const emptyIndex = rows.findIndex((row) => row.speechOrder === 100);
+  rows[emptyIndex] = speech(100, '');
+  const nullIndex = rows.findIndex((row) => row.speechOrder === 101);
+  rows[nullIndex] = speech(101, null);
+  const gapIndex = rows.findIndex((row) => row.speechOrder === 102);
+  rows.splice(gapIndex, 1);
+  fetch.mockResolvedValueOnce(
+    Response.json({ ...counts(1, 1), meetingRecord: [{ ...meeting(), speechRecord: rows }] }),
+  );
+
+  const outline = await settle(
+    runToolContract(getMeetingTool, { issue_id: issueID, speech_id: '　' }),
+  );
+  expectSourceData(outline);
+  expect(request().pathname).toBe('/api/meeting');
+  expect(Object.fromEntries(request().searchParams)).toEqual({
+    issueID,
+    maximumRecords: '1',
+    recordPacking: 'json',
+  });
+  expect(outline.structuredContent).toMatchObject({
+    found: true,
+    mode: 'outline',
+    total_speeches: 502,
+    returned: 502,
+    start_order: null,
+    limit: null,
+    next_order: null,
+    agenda: { status: 'extracted' },
+  });
+  const { speeches } = getMeetingTool.output.parse(outline.structuredContent);
+  expect(speeches).toHaveLength(502);
+  if (!Array.isArray(speeches)) throw new Error('Expected speech metadata');
+  expect(speeches[0]).toMatchObject({ speech_order: 0, header: true });
+  expect(speeches[501]).toMatchObject({ speech_order: 502 });
+  for (const row of speeches) expect(row).not.toHaveProperty('text');
+
+  const page = await settle(
+    runToolContract(getMeetingTool, { speech_id: `${issueID}_0002`, limit: 150 }),
+  );
+  expectSourceData(page);
+  expect(page.structuredContent).toMatchObject({
+    mode: 'text',
+    returned: 100,
+    start_order: 2,
+    next_order: 103,
+    limit: 100,
+    notices: [
+      expect.stringContaining('reduced to 100'),
+      expect.stringContaining('text is unavailable'),
+    ],
+  });
+  const {
+    speeches: pageRows,
+    next_order,
+    limit,
+  } = getMeetingTool.output.parse(page.structuredContent);
+  if (!Array.isArray(pageRows)) throw new Error('Expected speech text rows');
+  expect(pageRows[0]).toMatchObject({ speech_id: `${issueID}_002`, text: '発言' });
+  expect(pageRows[98]).toMatchObject({ speech_order: 100, text: '' });
+  expect(pageRows[99]).toMatchObject({ speech_order: 101, text: null });
+
+  if (next_order == null || limit == null) throw new Error('Expected a continuation and page size');
+  const next = await settle(
+    runToolContract(getMeetingTool, {
+      issue_id: issueID,
+      include_text: true,
+      start_order: next_order,
+      limit,
+    }),
+  );
+  expectSourceData(next);
+  expect(next.structuredContent).toMatchObject({
+    start_order: 103,
+    returned: 100,
+    next_order: 203,
+  });
+  const exact = await settle(
+    runToolContract(getMeetingTool, { speech_id: `${issueID}_0001`, limit: 1 }),
+  );
+  expectSourceData(exact);
+  expect(exact.structuredContent).toMatchObject({
+    speeches: [{ speech_id: `${issueID}_001`, text: firstText }],
+  });
+
+  const missingSpeech = await settle(
+    runToolContract(getMeetingTool, { speech_id: `${issueID}_0102` }),
+  );
+  expectSourceData(missingSpeech);
+  expect(missingSpeech.structuredContent).toMatchObject({
+    found: false,
+    reason: 'speech_not_found',
+    issue_id: issueID,
+    speech_id: `${issueID}_0102`,
+    meeting_url: meetingURL,
+    guidance: expect.stringContaining('available speech IDs and orders'),
+  });
+  const missingOrder = await settle(
+    runToolContract(getMeetingTool, { issue_id: issueID, include_text: true, start_order: 503 }),
+  );
+  expectSourceData(missingOrder);
+  expect(missingOrder.structuredContent).toMatchObject({
+    found: false,
+    reason: 'order_not_found',
+    issue_id: issueID,
+    start_order: 503,
+    meeting_url: meetingURL,
+    guidance: expect.stringContaining('available speech orders'),
+  });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('carries the requested start_order when the issue ID has no meeting', async () => {
+  const unknown = '121905261X00120251102';
+  fetch.mockResolvedValueOnce(Response.json(counts(0, 0)));
+  const result = await settle(
+    runToolContract(getMeetingTool, { issue_id: unknown, include_text: true, start_order: 12 }),
+  );
+  expectSourceData(result);
+  expect(result.structuredContent).toMatchObject({
+    found: false,
+    reason: 'meeting_not_found',
+    issue_id: unknown,
+    start_order: 12,
+    guidance: expect.stringContaining('kokkai_search_meetings'),
+  });
+  expect(result.structuredContent).not.toHaveProperty('meeting_url');
+});
+
+it('opens an empty meeting roster at the default text position', async () => {
+  const emptyID = '121905261X00120251103';
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      ...counts(1, 1),
+      meetingRecord: [{ ...meeting(), issueID: emptyID, speechRecord: [] }],
+    }),
+  );
+  const result = await settle(
+    runToolContract(getMeetingTool, { issue_id: emptyID, include_text: true }),
+  );
+  expectSourceData(result);
+  expect(result.structuredContent).toMatchObject({
+    found: true,
+    mode: 'text',
+    returned: 0,
+    total_speeches: 0,
+    start_order: 0,
+    next_order: null,
+    truncated: false,
+    speeches: [],
+  });
+});
+
+it.each([
+  [{}, 'invalid_lookup_options', 'exactly one ID'],
+  [{ issue_id: issueID, speech_id: `${issueID}_000` }, 'invalid_lookup_options', 'exactly one ID'],
+  [{ issue_id: issueID, start_order: 1 }, 'invalid_lookup_options', 'include_text'],
+  [{ speech_id: `${issueID}_001`, include_text: false }, 'invalid_lookup_options', 'include_text'],
+  [{ speech_id: `${issueID}_01` }, 'invalid_identifier', 'speech_id'],
+])('rejects invalid meeting lookup arguments %j before fetch', async (input, reason, guidance) => {
+  const result = await runToolContract(getMeetingTool, input);
+  expect(result).toMatchObject({
+    isError: true,
+    structuredContent: { error: { data: { reason } } },
+  });
+  expect(resultText(result)).toContain(guidance);
+  expect(fetch).not.toHaveBeenCalled();
+});
