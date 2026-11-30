@@ -1,6 +1,6 @@
 {
   "name": "@cyanheads/japan-parliament-mcp-server",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "mcpName": "io.github.cyanheads/japan-parliament-mcp-server",
   "description": "Search Japanese National Diet speeches and read meeting minutes since 1947 via MCP. STDIO or Streamable HTTP.",
   "type": "module",
