@@ -1,6 +1,6 @@
 # japan-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-11-30 17:57:24
+Generated on: 2026-11-30 20:40:39
 
 ```text
 japan-parliament-mcp-server/
@@ -135,6 +135,9 @@ japan-parliament-mcp-server/
 │   ├── prune-musl-packages.ts
 │   ├── release-github.ts
 │   └── tree.ts
+├── skills/
+│   └── japan-parliament-guide/
+│       └── SKILL.md
 ├── src/
 │   ├── mcp-server/
 │   │   ├── prompts/
@@ -170,6 +173,7 @@ japan-parliament-mcp-server/
 │   ├── integration/
 │   ├── mcp-server/
 │   │   └── tools/
+│   │       ├── minutes-spelling.test.ts
 │   │       ├── minutes.test.ts
 │   │       ├── reference.test.ts
 │   │       └── result-assertions.ts
@@ -179,8 +183,11 @@ japan-parliament-mcp-server/
 │   │   ├── ndl/
 │   │   │   └── ndl-client.test.ts
 │   │   └── reference/
+│   │       ├── diet-date.test.ts
 │   │       └── get-sessions.test.ts
 │   ├── smoke/
+│   │   ├── input-repair.smoke.test.ts
+│   │   ├── ndl-fetch-stub.ts
 │   │   └── server-identity.smoke.test.ts
 │   └── tools/
 ├── .dockerignore

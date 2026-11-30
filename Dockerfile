@@ -129,7 +129,7 @@ ENV NODE_ENV=production
 # OCI image metadata (https://github.com/opencontainers/image-spec/blob/main/annotations.md)
 ARG APP_VERSION
 LABEL org.opencontainers.image.title="japan-parliament-mcp-server"
-LABEL org.opencontainers.image.description="Search Japanese National Diet speeches and read meeting minutes since 1947 via MCP. STDIO or Streamable HTTP."
+LABEL org.opencontainers.image.description="Search Japan's National Diet (Kokkai) speeches and sitting agendas since 1947, and read the original Japanese minutes via MCP. STDIO or Streamable HTTP."
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 LABEL org.opencontainers.image.version="${APP_VERSION}"
 LABEL org.opencontainers.image.source="https://github.com/cyanheads/japan-parliament-mcp-server"

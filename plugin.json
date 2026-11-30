@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "japan-parliament-mcp-server",
   "version": "0.1.1",
-  "description": "Search Japanese National Diet speeches and read meeting minutes since 1947 via MCP. STDIO or Streamable HTTP.",
+  "description": "Search Japan's National Diet (Kokkai) speeches and sitting agendas since 1947, and read the original Japanese minutes via MCP. STDIO or Streamable HTTP.",
   "author": {
     "name": "Casey Hand",
     "email": "casey@caseyjhand.com",
@@ -24,6 +24,7 @@
     "model-context-protocol",
     "japan",
     "national-diet",
+    "kokkai",
     "parliament",
     "meeting-minutes"
   ]

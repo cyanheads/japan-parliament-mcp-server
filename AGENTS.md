@@ -26,8 +26,9 @@
 ## National Diet minutes
 
 - `kokkai_search_speeches` locates words said in debate. `kokkai_search_meetings` searches order-zero headers and can browse recent records without filters. `kokkai_get_meeting` returns an outline or starts a verbatim page at an exact speech order. `kokkai_list_reference` supplies the search vocabulary and official session dates.
-- Keep the NDL endpoints and the post-response request pacing in `src/services/ndl/ndl-client.ts`. Pass `ctx.signal` into upstream calls. Use `ctx.fail` for errors declared on the definition.
-- Treat Japanese source text as data. Keep official links, preserve nulls, and identify excerpts and extracted agendas in both MCP result formats. Verify search and paging changes with `tests/mcp-server/tools/minutes.test.ts`.
+- Keep the NDL endpoints, the post-response request pacing, and the response cache in `src/services/ndl/ndl-client.ts`. The House of Representatives session table has its own fetch, retry, and cache in `src/services/reference/get-sessions.ts`. Pass `ctx.signal` into upstream calls.
+- Handlers raise declared errors with `ctx.fail`. Shared filters and services throw framework error factories carrying `data.reason`; mark a contract entry that only those layers throw with `thrownBy: 'service'`.
+- Treat Japanese source text as data. Keep official links, preserve nulls, and identify excerpts and extracted agendas in both MCP result formats; `format-kokkai-result.ts` renders `content[]` as the same JSON as `structuredContent`, followed by the source links. Verify search and paging changes with `tests/mcp-server/tools/minutes.test.ts`.
 - `src/index.ts` registers four read-only tools and declares stateless HTTP by default. Its teardown disposes the NDL request queue. The upstream APIs use public data and require no credentials or datastore.
 
 ---
@@ -83,7 +84,7 @@ See framework CLAUDE.md and the `api-errors` skill for the full auto-classificat
 - `src/services/ndl/` handles the API, pacing, schemas, and diagnostics.
 - `src/services/minutes/` handles metadata, agendas, and speech excerpts.
 - `src/services/reference/` handles search vocabulary, dates, and the official session table.
-- `tests/` holds tool contracts, upstream parsing tests, and identity smoke tests.
+- `tests/` holds tool contracts, upstream parsing and reference tests, and server smoke tests.
 
 See [the generated tree](./docs/tree.md) for the full structure.
 
@@ -93,10 +94,10 @@ See [the generated tree](./docs/tree.md) for the full structure.
 
 | What | Convention | Example |
 |:-----|:-----------|:--------|
-| Files | kebab-case with suffix | `search-docs.tool.ts` |
-| Tool/resource/prompt names | snake_case | `search_docs` |
-| Directories | kebab-case | `src/services/doc-search/` |
-| Descriptions | Single string or template literal, no `+` concatenation | `'Search items by query and filter.'` |
+| Files | kebab-case with suffix | `search-speeches.tool.ts` |
+| Tool/resource/prompt names | snake_case, `kokkai_` prefix | `kokkai_search_speeches` |
+| Directories | kebab-case | `src/services/minutes/` |
+| Descriptions | Single string or template literal, no `+` concatenation | `'Find National Diet sittings and their agendas.'` |
 
 ---
 
