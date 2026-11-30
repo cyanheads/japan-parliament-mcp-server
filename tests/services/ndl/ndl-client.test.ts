@@ -298,7 +298,7 @@ it('classifies a stale start position from XML instead of the HTTP status', asyn
     '<?xml version="1.0"?><data><diagnostics><diagnostic><message>(19011) upstream prose</message><details>(1)(19004) private offset details</details></diagnostic></diagnostics></data>';
   fetch.mockResolvedValue(new Response(body, { status: 500 }));
   await expect(search({ any: '予算', startRecord: '101' })).rejects.toMatchObject({
-    message: 'NDL rejected this continuation position.',
+    message: 'start 101 is past the last matching record.',
     data: { reason: 'stale_start', upstreamCode: 19004, status: 500, retryable: false },
   });
   expect(fetch).toHaveBeenCalledTimes(1);

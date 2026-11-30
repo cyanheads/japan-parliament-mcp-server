@@ -34,6 +34,8 @@ export const erasReference = {
     notes: [
       '元年 means the first year of an era.',
       'Month and day may use one digit, a leading zero, or a leading space.',
+      'Digits may be full-width or kanji numerals, such as 七, 十一, 三十一, or 二〇二五.',
+      'The ligatures ㍼, ㍻, and ㋿ read as 昭和, 平成, and 令和.',
       'Valid dates are returned as Gregorian YYYY-MM-DD.',
     ],
   },
@@ -114,7 +116,7 @@ export const searchSyntaxReference = {
       },
       {
         field: 'from, until',
-        rule: 'Use inclusive Gregorian YYYY-MM-DD or a Japanese era date such as 令和元年5月1日. Dates are validated against their era boundaries and returned in Gregorian form.',
+        rule: 'Use inclusive dates as YYYY-MM-DD, YYYY/M/D, YYYY年M月D日, or a Japanese era date such as 令和元年5月1日. Full-width digits, kanji numerals (令和七年五月一日, 二〇二五年), and the era ligatures ㍼, ㍻, and ㋿ are accepted. Dates are validated against their era boundaries and returned in Gregorian form.',
       },
       {
         field: 'session_from, session_to, issue_from, issue_to',
@@ -122,7 +124,7 @@ export const searchSyntaxReference = {
       },
       {
         field: 'issue_id, speech_id',
-        rule: 'Copy the returned ID. An issue ID has 21 ASCII letters or digits. A speech ID adds an underscore and a 3- or 4-digit speech order.',
+        rule: 'Copy the returned ID. An issue ID has 21 ASCII letters or digits, read as uppercase. A speech ID adds an underscore and a 3- or 4-digit speech order.',
       },
       {
         field: 'start, limit',
@@ -130,7 +132,7 @@ export const searchSyntaxReference = {
       },
       {
         field: 'start_order, limit',
-        rule: 'For the next meeting text page, pass issue_id, include_text: true, next_order as start_order, and the same limit. A null continuation ends paging.',
+        rule: 'For the next meeting page, pass issue_id, next_order as start_order, and the same limit. Keep include_text true for text or omit it for an outline. A null continuation ends paging.',
       },
     ],
     notes: [

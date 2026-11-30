@@ -15,8 +15,9 @@ import {
 } from '../search-filters.js';
 
 export const searchMeetingsTool = tool('kokkai_search_meetings', {
+  title: 'Search National Diet sittings',
   description:
-    'Find National Diet sittings and their agendas, newest dated meetings first. Search a Japanese bill title in the header, or omit filters for recent sittings. Read a sitting by its issue_id with kokkai_get_meeting.',
+    'Find National Diet sittings and their printed agendas, newest dated sittings first. Undated publications retain their source order. Keywords match only the sitting header (agenda and attendance), so use them for a Japanese bill title; for words said in debate, use kokkai_search_speeches. Omit every filter to list recent sittings. Pass a returned issue_id to kokkai_get_meeting to read the minutes.',
   annotations: readAnnotations,
   input: meetingInputSchema,
   output: z.object({
@@ -63,7 +64,7 @@ export const searchMeetingsTool = tool('kokkai_search_meetings', {
     {
       reason: 'stale_start',
       code: JsonRpcErrorCode.ValidationError,
-      when: 'NDL 19004 for a continuation position',
+      when: 'start is past the last matching record (NDL 19004)',
       recovery: 'Restart kokkai_search_meetings at start 1 and use the returned next_start values.',
       thrownBy: 'service',
       retryable: false,

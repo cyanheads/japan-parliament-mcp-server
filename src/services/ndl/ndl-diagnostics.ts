@@ -109,10 +109,12 @@ function diagnosticError(
     });
   }
   const { searchParams } = url;
+  const start = Number(searchParams.get('startRecord'));
   for (const upstreamCode of codes) {
     const data = { upstreamCode, status, retryable: false };
-    if (upstreamCode === 19004 && Number(searchParams.get('startRecord')) > 1) {
-      return validationError('NDL rejected this continuation position.', {
+    // NDL 19004: startRecord outside 1 through the result count.
+    if (upstreamCode === 19004 && start > 1) {
+      return validationError(`start ${start} is past the last matching record.`, {
         ...data,
         reason: 'stale_start',
       });

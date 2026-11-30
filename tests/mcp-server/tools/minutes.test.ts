@@ -99,7 +99,7 @@ it('maps speech filters and continues a complete 100-hit source page', async () 
     house: ' 両院 ',
     meeting_name: '予算 決算',
     from: '令和元年 5月 1日',
-    until: '令和7年11月1日',
+    until: '令和七年十一月一日',
     session_to: 219,
     issue_from: 0,
     issue_to: 1,
@@ -146,7 +146,7 @@ it('maps speech filters and continues a complete 100-hit source page', async () 
         { value: '山田花子', count: 99 },
       ],
     },
-    notices: ['Limit was reduced to 100.'],
+    notices: ['limit 200 was reduced to 100, the per-call maximum.'],
   });
   const { records, next_start: start } = searchSpeechesTool.output.parse(first.structuredContent);
   expect(records).toHaveLength(100);
@@ -188,6 +188,7 @@ it('includes pagination recovery when NDL rejects a stale search continuation', 
     },
   });
   expect(resultText(result)).toContain(recovery);
+  expect(resultText(result)).toContain('start 200 is past the last matching record.');
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -277,8 +278,10 @@ it.each([
   [{ keywords: '予'.repeat(230) }, 'encoded_query_too_long', 'Shorten the Japanese terms'],
   [{ from: '平成31年5月1日' }, 'invalid_filter', 'search_syntax'],
   [{ from: '2025-02-30' }, 'invalid_filter', 'search_syntax'],
+  [{ until: '2025/2/30' }, 'invalid_filter', 'until must be a real date'],
   [{ issue_from: 5, issue_to: 1 }, 'invalid_filter', 'search_syntax'],
   [{ issue_id: 'https://kokkai.ndl.go.jp/' }, 'invalid_identifier', 'issue_id'],
+  [{ issue_id: '121905261X001202511ﬀ' }, 'invalid_identifier', 'issue_id'],
   [{ house: 'unknown' }, 'invalid_arguments', 'house'],
 ])('rejects invalid speech arguments %j before fetch', async (input, reason, guidance) => {
   const result = await runToolContract(searchSpeechesTool, input);
@@ -379,7 +382,7 @@ it('rejects a malformed result envelope and exposes only safe recovery', async (
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-it('returns the complete nested outline and follows real speech orders across text pages', async () => {
+it('pages the nested outline and follows real speech orders across text pages', async () => {
   const firstText = '　○発言\r\n第二行\r\n';
   const rows = Array.from({ length: 501 }, (_, index) => speech(index + 2, '発言')).reverse();
   rows.push(speech(1, firstText), speech(0, head));
@@ -407,18 +410,53 @@ it('returns the complete nested outline and follows real speech orders across te
     found: true,
     mode: 'outline',
     total_speeches: 502,
-    returned: 502,
-    start_order: null,
-    limit: null,
-    next_order: null,
+    returned: 100,
+    start_order: 0,
+    limit: 100,
+    next_order: 100,
+    truncated: true,
     agenda: { status: 'extracted' },
   });
-  const { speeches } = getMeetingTool.output.parse(outline.structuredContent);
-  expect(speeches).toHaveLength(502);
+  const { speeches, next_order: nextOutlineOrder } = getMeetingTool.output.parse(
+    outline.structuredContent,
+  );
+  expect(speeches).toHaveLength(100);
   if (!Array.isArray(speeches)) throw new Error('Expected speech metadata');
   expect(speeches[0]).toMatchObject({ speech_order: 0, header: true });
-  expect(speeches[501]).toMatchObject({ speech_order: 502 });
+  expect(speeches[99]).toMatchObject({ speech_order: 99 });
   for (const row of speeches) expect(row).not.toHaveProperty('text');
+
+  if (nextOutlineOrder == null) throw new Error('Expected an outline continuation');
+  const second = await settle(
+    runToolContract(getMeetingTool, {
+      issue_id: issueID,
+      start_order: nextOutlineOrder,
+      limit: 150,
+    }),
+  );
+  expectSourceData(second);
+  expect(second.structuredContent).toMatchObject({
+    mode: 'outline',
+    total_speeches: 502,
+    returned: 100,
+    start_order: 100,
+    next_order: 201,
+    limit: 100,
+    agenda: { status: 'extracted' },
+    notices: ['limit 150 was reduced to 100, the per-call maximum.'],
+  });
+
+  const tail = await settle(
+    runToolContract(getMeetingTool, { issue_id: issueID, start_order: 501 }),
+  );
+  expectSourceData(tail);
+  expect(tail.structuredContent).toMatchObject({
+    mode: 'outline',
+    returned: 2,
+    next_order: null,
+    truncated: false,
+    speeches: [{ speech_order: 501 }, { speech_order: 502 }],
+  });
 
   const page = await settle(
     runToolContract(getMeetingTool, { speech_id: `${issueID}_0002`, limit: 150 }),
@@ -431,7 +469,7 @@ it('returns the complete nested outline and follows real speech orders across te
     next_order: 103,
     limit: 100,
     notices: [
-      expect.stringContaining('reduced to 100'),
+      'limit 150 was reduced to 100, the per-call maximum.',
       expect.stringContaining('text is unavailable'),
     ],
   });
@@ -480,18 +518,20 @@ it('returns the complete nested outline and follows real speech orders across te
     meeting_url: meetingURL,
     guidance: expect.stringContaining('available speech IDs and orders'),
   });
-  const missingOrder = await settle(
-    runToolContract(getMeetingTool, { issue_id: issueID, include_text: true, start_order: 503 }),
-  );
-  expectSourceData(missingOrder);
-  expect(missingOrder.structuredContent).toMatchObject({
-    found: false,
-    reason: 'order_not_found',
-    issue_id: issueID,
-    start_order: 503,
-    meeting_url: meetingURL,
-    guidance: expect.stringContaining('available speech orders'),
-  });
+  for (const start_order of [102, 503]) {
+    const missingOrder = await settle(
+      runToolContract(getMeetingTool, { issue_id: issueID, start_order }),
+    );
+    expectSourceData(missingOrder);
+    expect(missingOrder.structuredContent).toMatchObject({
+      found: false,
+      reason: 'order_not_found',
+      issue_id: issueID,
+      start_order,
+      meeting_url: meetingURL,
+      guidance: expect.stringContaining('limit: 100'),
+    });
+  }
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -512,6 +552,41 @@ it('carries the requested start_order when the issue ID has no meeting', async (
   expect(result.structuredContent).not.toHaveProperty('meeting_url');
 });
 
+it('uppercases a lowercase issue ID before searching speeches', async () => {
+  const upper = '121905261X00120251104';
+  fetch.mockResolvedValueOnce(Response.json(counts(0, 0)));
+  const result = await settle(
+    runToolContract(searchSpeechesTool, { issue_id: upper.toLowerCase() }),
+  );
+  expectSourceData(result);
+  expect(request().searchParams.get('issueID')).toBe(upper);
+  expect(result.structuredContent).toMatchObject({ applied: { issue_id: upper } });
+});
+
+it('uppercases a lowercase speech ID before reading the meeting', async () => {
+  const upper = '121905261X00120251105';
+  const row = (speechOrder: number) => ({
+    ...speech(speechOrder, '発言'),
+    speechID: `${upper}_00${speechOrder}`,
+  });
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      ...counts(1, 1),
+      meetingRecord: [{ ...meeting(), issueID: upper, speechRecord: [row(0), row(1)] }],
+    }),
+  );
+  const result = await settle(
+    runToolContract(getMeetingTool, { speech_id: `${upper.toLowerCase()}_001` }),
+  );
+  expectSourceData(result);
+  expect(request().searchParams.get('issueID')).toBe(upper);
+  expect(result.structuredContent).toMatchObject({
+    found: true,
+    start_order: 1,
+    speeches: [{ speech_id: `${upper}_001`, text: '発言' }],
+  });
+});
+
 it('opens an empty meeting roster at the default text position', async () => {
   const emptyID = '121905261X00120251103';
   fetch.mockResolvedValueOnce(
@@ -530,16 +605,66 @@ it('opens an empty meeting roster at the default text position', async () => {
     returned: 0,
     total_speeches: 0,
     start_order: 0,
+    limit: 10,
+    next_order: null,
+    truncated: false,
+    speeches: [],
+  });
+  const outline = await settle(runToolContract(getMeetingTool, { issue_id: emptyID }));
+  expectSourceData(outline);
+  expect(outline.structuredContent).toMatchObject({
+    found: true,
+    mode: 'outline',
+    returned: 0,
+    total_speeches: 0,
+    start_order: null,
+    limit: 100,
     next_order: null,
     truncated: false,
     speeches: [],
   });
 });
 
+it('uses exact order zero as the default text start when a roster has no header', async () => {
+  const headerlessId = '121905261X00120251106';
+  const rows = [4, 2].map((order) => ({
+    ...speech(order, '発言'),
+    speechID: `${headerlessId}_00${order}`,
+  }));
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      ...counts(1, 1),
+      meetingRecord: [{ ...meeting(), issueID: headerlessId, speechRecord: rows }],
+    }),
+  );
+  const result = await settle(
+    runToolContract(getMeetingTool, { issue_id: headerlessId, include_text: true }),
+  );
+  expectSourceData(result);
+  expect(result.structuredContent).toMatchObject({
+    found: false,
+    reason: 'order_not_found',
+    start_order: 0,
+  });
+  const outline = await settle(
+    runToolContract(getMeetingTool, { issue_id: headerlessId, limit: 1 }),
+  );
+  expectSourceData(outline);
+  expect(outline.structuredContent).toMatchObject({
+    found: true,
+    mode: 'outline',
+    start_order: 2,
+    next_order: 4,
+    speeches: [{ speech_order: 2 }],
+  });
+});
+
 it.each([
   [{}, 'invalid_lookup_options', 'exactly one ID'],
   [{ issue_id: issueID, speech_id: `${issueID}_000` }, 'invalid_lookup_options', 'exactly one ID'],
-  [{ issue_id: issueID, start_order: 1 }, 'invalid_lookup_options', 'include_text'],
+  [{ issue_id: 'bad', speech_id: `${issueID}_001` }, 'invalid_lookup_options', 'exactly one ID'],
+  [{ issue_id: issueID, limit: 0 }, 'invalid_arguments', 'limit'],
+  [{ speech_id: `${issueID}_001`, start_order: 1 }, 'invalid_lookup_options', 'include_text'],
   [{ speech_id: `${issueID}_001`, include_text: false }, 'invalid_lookup_options', 'include_text'],
   [{ speech_id: `${issueID}_01` }, 'invalid_identifier', 'speech_id'],
 ])('rejects invalid meeting lookup arguments %j before fetch', async (input, reason, guidance) => {

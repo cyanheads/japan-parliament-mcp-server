@@ -11,7 +11,8 @@ export const sourceSchema = z
   })
   .describe('Attribution for this result.');
 export const readAnnotations = { readOnlyHint: true, idempotentHint: true, openWorldHint: true };
-export const clampedNotice = 'Limit was reduced to 100.';
+export const clampedNotice = (requested: number) =>
+  `limit ${requested} was reduced to 100, the per-call maximum.`;
 
 export function optionalFilter<T extends z.ZodType>(schema: T) {
   return z
@@ -36,19 +37,39 @@ const house = z.enum([
   '両院協議会',
 ]);
 const term = optionalFilter(z.string());
+const issueIdShape = '[0-9a-zA-Z]{21}';
+const idShapes = { issue: issueIdShape, speech: `${issueIdShape}_[0-9]{3,4}` };
+const idPatterns = {
+  issue: new RegExp(`^${idShapes.issue}$`, 'u'),
+  speech: new RegExp(`^${idShapes.speech}$`, 'u'),
+};
+
+/** Advertise the raw-input ID grammar while retaining the handler's typed validation errors. */
+export function optionalId(kind: keyof typeof idShapes) {
+  return optionalFilter(z.string()).meta({
+    pattern: String.raw`^(?:\s*|\s*${idShapes[kind]}\s*)$`,
+  });
+}
+
 // Form clients validate the advertised schema before submitting empty select fields.
 const blankField = z.string().regex(/^\s*$/u).pipe(z.literal('')).describe('Blank means omitted.');
 const count = z.int().positive();
 export const sharedInputs = {
-  keywords: term.describe('Japanese space-separated terms (AND). Use the printed kanji numerals.'),
+  keywords: term.describe(
+    'Japanese terms separated by spaces, all of which must match (AND). Write numerals as printed, such as 百兆円. Double quotes and standalone uppercase AND, OR, and NOT are rejected.',
+  ),
   house: optionalFilter(z.union([house.describe('House name or alias.'), blankField])).describe(
     'House or conference committee. Omit to search all houses.',
   ),
   meeting_name: term.describe(
-    'Part of a Japanese sitting or committee name. Space separates alternatives.',
+    'Part of a Japanese sitting or committee name, or its hiragana reading (予算委員会 or よさんいいんかい). Spaces separate alternatives (OR).',
   ),
-  from: term.describe('Inclusive first date, YYYY-MM-DD or a Japanese era date.'),
-  until: term.describe('Inclusive last date, YYYY-MM-DD or a Japanese era date.'),
+  from: term.describe(
+    'Inclusive first date as YYYY-MM-DD, YYYY/M/D, YYYY年M月D日, or a Japanese era date such as 令和7年5月1日.',
+  ),
+  until: term.describe(
+    'Inclusive last date as YYYY-MM-DD, YYYY/M/D, YYYY年M月D日, or a Japanese era date such as 令和7年5月1日.',
+  ),
   session_from: count
     .max(999)
     .optional()
@@ -69,10 +90,15 @@ export const sharedInputs = {
     .max(999)
     .optional()
     .describe('Last issue number, or exact issue when used alone.'),
-  closing_only: z.boolean().optional().describe('Select sittings during a recess.'),
+  closing_only: z
+    .boolean()
+    .optional()
+    .describe('Only sittings held while the Diet was not in session (閉会中).'),
   start: count
     .optional()
-    .describe('One-based position. Initially 1, then the previous next_start.'),
+    .describe(
+      'One-based result position. Start at 1, then pass the previous next_start with the same filters and limit.',
+    ),
   limit: count
     .optional()
     .describe('Number of results, default 25. Values above 100 are reduced to 100.'),
@@ -80,14 +106,22 @@ export const sharedInputs = {
 export const speechInputs = {
   ...sharedInputs,
   speaker: term.describe(
-    'Part of a Japanese speaker name or member reading. Spaces separate alternatives.',
+    'Part of a Japanese speaker name, or a member’s hiragana reading (石破茂 or いしばしげる). Spaces separate alternatives (OR).',
   ),
-  speaker_group: term.describe('Substring of the official Japanese parliamentary group (会派).'),
-  speaker_position: term.describe('Substring of the Japanese office or affiliation.'),
+  speaker_group: term.describe(
+    'Part of the official Japanese parliamentary group (会派) name, such as 自由民主党.',
+  ),
+  speaker_position: term.describe(
+    'Part of the speaker’s Japanese office or affiliation, such as 内閣総理大臣.',
+  ),
   speaker_role: optionalFilter(
     z.union([z.enum(['証人', '参考人', '公述人']).describe('Japanese speaker role.'), blankField]),
-  ).describe('Witness, reference person, or public hearing speaker.'),
-  issue_id: term.describe('Exact 21-character meeting issue ID.'),
+  ).describe(
+    '証人 (sworn witness), 参考人 (invited unsworn witness), or 公述人 (public hearing speaker). Omit to include every speaker.',
+  ),
+  issue_id: optionalId('issue').describe(
+    'Sitting ID of 21 ASCII letters or digits from either search tool, to search within one sitting.',
+  ),
   include_full_text: z
     .boolean()
     .optional()
@@ -135,20 +169,22 @@ function gregorian(value: string | undefined, field: string) {
   if (!value) return;
   const date = parseDietDate(value);
   if (!date)
-    throw validationError(`Invalid ${field}. Supply a real Gregorian or Japanese era date.`, {
-      reason: 'invalid_filter',
-    });
+    throw validationError(
+      `${field} must be a real date, as YYYY-MM-DD or a Japanese era date such as 令和7年5月1日.`,
+      { reason: 'invalid_filter' },
+    );
   return date;
 }
+/** Return the canonical uppercase ID, the only case NDL accepts, or throw on a malformed shape. */
 export function validId(value: string, kind: 'speech' | 'issue') {
-  const valid = kind === 'issue' ? /^[0-9a-zA-Z]{21}$/u : /^[0-9a-zA-Z]{21}_[0-9]{3,4}$/u;
-  if (!valid.test(value))
+  if (!idPatterns[kind].test(value))
     throw validationError(
       kind === 'issue'
         ? 'issue_id must be 21 ASCII letters or digits.'
         : 'speech_id must contain a 21-character issue ID, an underscore, and a 3–4 digit order.',
       { reason: 'invalid_identifier' },
     );
+  return value.toUpperCase();
 }
 function canonicalHouse(value: z.infer<typeof house> | '' | undefined) {
   switch (value) {
@@ -200,7 +236,7 @@ export function makeSearch(
       { reason: 'unsupported_keyword_syntax' },
     );
   }
-  if (input.issue_id) validId(input.issue_id, 'issue');
+  const issueId = input.issue_id && validId(input.issue_id, 'issue');
   const normalizedHouse = canonicalHouse(input.house);
   const params = new URLSearchParams();
   const filters = {
@@ -217,7 +253,7 @@ export function makeSearch(
     speakerPosition: input.speaker_position,
     speakerGroup: input.speaker_group,
     speakerRole: input.speaker_role,
-    issueID: input.issue_id,
+    issueID: issueId,
   };
   for (const [key, value] of Object.entries(filters))
     if (value !== undefined) params.set(key, String(value));
@@ -253,6 +289,7 @@ export function makeSearch(
     limit,
     keyword_scope: keywordScope,
   };
-  const notices = input.limit !== undefined && input.limit > limit ? [clampedNotice] : [];
-  return { params, applied, notices };
+  const notices =
+    input.limit !== undefined && input.limit > limit ? [clampedNotice(input.limit)] : [];
+  return { params, applied, notices, issueId };
 }

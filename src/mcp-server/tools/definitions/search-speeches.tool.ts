@@ -62,8 +62,9 @@ function emptyNotices(input: z.infer<typeof speechInputSchema>) {
 }
 /** Speech search retains the upstream page membership when a name matches multiple speakers. */
 export const searchSpeechesTool = tool('kokkai_search_speeches', {
+  title: 'Search National Diet speeches',
   description:
-    'Search Japanese National Diet speeches by topic, speaker, group, office, committee, or dates. Keywords match speech text. Use a returned speech_id in kokkai_get_meeting to read the exchange.',
+    'Search Japanese National Diet speeches by topic, speaker, group, office, committee, or dates, newest dated sittings first. Keywords match the spoken text. Available text is excerpted to up to 480 Unicode code points near a local keyword match or from the opening if no term is matched locally. Set include_full_text for the whole speech. Pass speech_id to kokkai_get_meeting to read forward from that speech. To include earlier remarks, pass issue_id, include_text: true, and an earlier actual start_order.',
   annotations: readAnnotations,
   input: speechInputSchema,
   output: z.object({
@@ -124,15 +125,14 @@ export const searchSpeechesTool = tool('kokkai_search_speeches', {
       reason: 'invalid_identifier',
       code: JsonRpcErrorCode.ValidationError,
       when: 'Invalid ID shape, or 19026/19036 attributable to a supplied ID',
-      recovery:
-        'Copy the issue_id from kokkai_search_meetings or the speech_id from kokkai_search_speeches.',
+      recovery: 'Copy an issue_id from kokkai_search_meetings or kokkai_search_speeches.',
       thrownBy: 'service',
       retryable: false,
     },
     {
       reason: 'stale_start',
       code: JsonRpcErrorCode.ValidationError,
-      when: 'NDL 19004 for a continuation position',
+      when: 'start is past the last matching record (NDL 19004)',
       recovery: 'Restart kokkai_search_speeches at start 1 and use the returned next_start values.',
       thrownBy: 'service',
       retryable: false,
@@ -187,7 +187,7 @@ export const searchSpeechesTool = tool('kokkai_search_speeches', {
     },
   ],
   async handler(input, ctx) {
-    const { params, applied, notices } = makeSearch(input, 'speeches');
+    const { params, applied, notices, issueId } = makeSearch(input, 'speeches');
     const page = await searchSpeeches(params, ctx.signal);
     const records = page.speechRecord.map((row) => ({
       ...toMeetingMetadata(row),
@@ -219,7 +219,7 @@ export const searchSpeechesTool = tool('kokkai_search_speeches', {
         speaker_group: input.speaker_group,
         speaker_position: input.speaker_position,
         speaker_role: input.speaker_role,
-        issue_id: input.issue_id,
+        issue_id: issueId,
         include_full_text: input.include_full_text ?? false,
       },
       total: page.numberOfRecords,

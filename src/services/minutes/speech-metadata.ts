@@ -8,7 +8,11 @@ import type { NdlSpeech } from '../ndl/ndl-schema.js';
 export const SpeechMetadataSchema = z.object({
   speech_id: z.string().describe('Canonical NDL speech ID.'),
   speech_order: z.int().nonnegative().describe('Speech order within the sitting.'),
-  header: z.boolean().describe('Whether this is the order-zero record.'),
+  header: z
+    .boolean()
+    .describe(
+      'True for the order-zero record, which holds the sitting header (agenda and attendance) or an ancillary publication rather than a speech.',
+    ),
   speaker: z.string().nullable().describe('Speaker name as supplied by NDL.'),
   speaker_yomi: z
     .string()

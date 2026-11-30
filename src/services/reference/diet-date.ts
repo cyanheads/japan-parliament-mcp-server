@@ -25,33 +25,59 @@ export const dietEras = [
   },
 ] as const;
 
-function calendarDate(value: string): string | undefined {
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
-    ? value
+const kanjiDigits = '〇一二三四五六七八九';
+const numericDate = /^([0-9]{4})([-/])([0-9]{1,2})\2([0-9]{1,2})$/u;
+const writtenDate =
+  /^(昭和|平成|令和)?\s*(元|[0-9]+|[〇一二三四五六七八九十]+)年\s*([0-9]+|[〇一二三四五六七八九十]+)月\s*([0-9]+|[〇一二三四五六七八九十]+)日$/u;
+
+/** Convert ASCII digits, positional kanji digits (二〇二五), or a 十-style number (三十一) to ASCII digits. */
+function arabic(value: string): string | undefined {
+  if (/^[0-9]+$/u.test(value)) return value;
+  if (/^[〇一二三四五六七八九]+$/u.test(value))
+    return Array.from(value, (digit) => kanjiDigits.indexOf(digit)).join('');
+  const match = /^([一二三四五六七八九]?)十([一二三四五六七八九]?)$/u.exec(value);
+  if (!match) return;
+  const tens = match[1] ? kanjiDigits.indexOf(match[1]) : 1;
+  const ones = match[2] ? kanjiDigits.indexOf(match[2]) : 0;
+  return String(tens * 10 + ones);
+}
+
+function calendarDate(year: string, month: string, day: string) {
+  if (year === '0000' || month.length > 2 || day.length > 2) return;
+  const iso = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+  const date = new Date(iso);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso
+    ? iso
     : undefined;
 }
 
-/** Normalize a real Gregorian or era date to YYYY-MM-DD. Invalid dates return undefined. */
+/**
+ * Normalize a real Gregorian or era date to YYYY-MM-DD. Accepts YYYY-M-D, YYYY/M/D, YYYY年M月D日,
+ * and <era><year>年<month>月<day>日, with full-width or kanji numerals. Invalid dates return undefined.
+ */
 export function parseDietDate(value: string): string | undefined {
-  const date = value.trim();
-  if (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)) {
-    return date.startsWith('0000-') ? undefined : calendarDate(date);
+  // NFKC folds full-width digits and separators, ideographic spaces, and the ligatures ㍼ ㍻ ㋿.
+  const date = value.normalize('NFKC').trim();
+  const numeric = numericDate.exec(date);
+  if (numeric?.[1] && numeric[3] && numeric[4])
+    return calendarDate(numeric[1], numeric[3], numeric[4]);
+
+  const written = writtenDate.exec(date);
+  if (!written?.[2] || !written[3] || !written[4]) return;
+  const month = arabic(written[3]);
+  const day = arabic(written[4]);
+  if (month === undefined || day === undefined) return;
+  if (!written[1]) {
+    const year = arabic(written[2]);
+    return year && /^[0-9]{4}$/u.test(year) ? calendarDate(year, month, day) : undefined;
   }
 
-  const match =
-    /^(昭和|平成|令和)[ \u3000]*(元|[0-9]{1,4})年[ \u3000]*([0-9]{1,2})月[ \u3000]*([0-9]{1,2})日$/.exec(
-      date,
-    );
-  if (!match?.[2] || !match[3] || !match[4]) return undefined;
-
-  const era = dietEras.find(({ era }) => era === match[1]);
-  const eraYear = match[2] === '元' ? 1 : Number(match[2]);
-  if (!era || eraYear < 1) return undefined;
-
+  const era = dietEras.find(({ era }) => era === written[1]);
+  const eraYear = written[2] === '元' ? 1 : Number(arabic(written[2]));
+  if (!era || !(eraYear >= 1)) return;
   const year = Number(era.first_day.slice(0, 4)) + eraYear - 1;
-  if (year > 9999) return undefined;
-  const iso = `${year}-${match[3].padStart(2, '0')}-${match[4].padStart(2, '0')}`;
-  if (iso < era.first_day || (era.last_day !== null && iso > era.last_day)) return undefined;
-  return calendarDate(iso);
+  if (year > 9999) return;
+  const iso = calendarDate(String(year), month, day);
+  if (!iso || iso < era.first_day || (era.last_day !== null && iso > era.last_day)) return;
+  return iso;
 }

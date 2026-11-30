@@ -1,4 +1,4 @@
-/** @fileoverview Read a complete meeting outline or page through speech text at an exact order. */
+/** @fileoverview Page through a meeting's speaker outline or read speech text at an exact order. */
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { AgendaSchema, extractAgenda } from '@/services/minutes/agenda.js';
@@ -13,7 +13,7 @@ import { formatKokkaiResult } from '../format-kokkai-result.js';
 import {
   clampedNotice,
   ndlSource,
-  optionalFilter,
+  optionalId,
   readAnnotations,
   sourceSchema,
   validId,
@@ -32,19 +32,15 @@ const detail = z
     start_order: integer
       .nullable()
       .optional()
-      .describe('Requested text starting order, or null in an outline.'),
-    limit: integer
-      .positive()
-      .nullable()
-      .optional()
-      .describe('Effective text page size, or null in an outline.'),
+      .describe('Starting speech order, or null in an empty outline.'),
+    limit: integer.positive().optional().describe('Effective outline or text page size.'),
     next_order: integer
       .nullable()
       .optional()
       .describe(
-        'Next actual speech order, or null. Continue with issue_id, include_text and start_order.',
+        'Next actual speech order, or null at the end. Pass it as start_order with the issue_id, limit and same mode.',
       ),
-    truncated: z.boolean().optional().describe('A later text page exists when true.'),
+    truncated: z.boolean().optional().describe('A later page exists when true.'),
     speeches: z
       .array(
         SpeechMetadataSchema.extend({
@@ -99,15 +95,18 @@ const detail = z
     )
       ctx.addIssue({ code: 'custom', message: 'Incomplete lookup miss.' });
   });
-/** Read surrounding speeches from the same cached sitting as its complete outline. */
+/** Page through the outline or original speeches of the same cached sitting. */
 export const getMeetingTool = tool('kokkai_get_meeting', {
+  title: 'Read National Diet minutes',
   description:
-    'Read National Diet minutes by issue_id or speech_id. An issue ID returns the complete speaker outline. Set include_text for a page of original text. A speech ID opens the exchange at that exact speech.',
+    'Read National Diet minutes by issue_id or speech_id. An issue_id opens the speaker outline at the first available order, 100 rows by default. Set include_text for original Japanese text, 10 rows by default from order zero. A speech_id opens text at that exact speech. Continue with issue_id, next_order as start_order, and the same limit and mode.',
   annotations: readAnnotations,
   input: z.strictObject({
-    issue_id: optionalFilter(z.string()).describe('21-character sitting ID. Use exactly one ID.'),
-    speech_id: optionalFilter(z.string()).describe(
-      'Sitting ID followed by an underscore and 3–4 speech-order digits.',
+    issue_id: optionalId('issue').describe(
+      'Sitting ID of 21 ASCII letters or digits from kokkai_search_meetings or kokkai_search_speeches, such as 100115254X00119470520. Use exactly one of issue_id and speech_id.',
+    ),
+    speech_id: optionalId('speech').describe(
+      'Speech ID from kokkai_search_speeches or an outline, such as 100115254X00119470520_025: the sitting ID, an underscore, and a 3–4 digit speech order.',
     ),
     include_text: z
       .boolean()
@@ -115,12 +114,14 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
       .describe('Return a page of original Japanese text. Implied by a speech ID.'),
     start_order: integer
       .optional()
-      .describe('Exact first speech order for an issue-ID text page. Zero opens the header.'),
+      .describe('Exact first speech order for an issue-ID page. Zero opens the header.'),
     limit: z
       .int()
       .positive()
       .optional()
-      .describe('Text rows per page, default 10. Values above 100 are reduced to 100.'),
+      .describe(
+        'Rows per page, default 100 in outline mode or 10 in text mode. Values above 100 are reduced to 100.',
+      ),
   }),
   output: detail,
   errors: [
@@ -138,7 +139,7 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
       code: JsonRpcErrorCode.ValidationError,
       when: 'Conflicting get-meeting IDs, mode, or page controls',
       recovery:
-        'Call kokkai_get_meeting with exactly one ID. For an issue_id, set include_text to true before supplying page controls.',
+        'Call kokkai_get_meeting with exactly one ID. Use issue_id to set a starting order, or use speech_id with include_text omitted or true.',
       retryable: false,
     },
     {
@@ -191,20 +192,18 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
     },
   ],
   async handler(input, ctx) {
-    const { issue_id, speech_id, start_order } = input;
-    const id = issue_id ?? speech_id?.slice(0, 21);
-    if (!id || (issue_id && speech_id))
+    const { start_order } = input;
+    const rawId = input.issue_id || input.speech_id;
+    if (!rawId || (input.issue_id && input.speech_id))
       throw ctx.fail('invalid_lookup_options', 'Supply exactly one of issue_id and speech_id.');
-    if (issue_id) validId(issue_id, 'issue');
-    if (speech_id) validId(speech_id, 'speech');
+    const canonical = validId(rawId, input.speech_id ? 'speech' : 'issue');
+    const speech_id = input.speech_id ? canonical : undefined;
+    const id = canonical.slice(0, 21);
     const text = input.include_text ?? Boolean(speech_id);
-    if (
-      (speech_id && (!text || start_order !== undefined)) ||
-      (!text && (start_order !== undefined || input.limit !== undefined))
-    )
+    if (speech_id && (!text || start_order !== undefined))
       throw ctx.fail(
         'invalid_lookup_options',
-        'Use paging controls with an issue_id and include_text. A speech_id already selects its starting order.',
+        'A speech_id already selects its starting order and requires include_text to be true or omitted.',
       );
     const record = await getMeeting(id, ctx.signal);
     if (!record)
@@ -220,9 +219,9 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
       };
     const meeting = toMeetingMetadata(record);
     const ordered = record.speechRecord.toSorted((a, b) => a.speechOrder - b.speechOrder);
-    const order = speech_id ? Number(speech_id.slice(22)) : (start_order ?? 0);
-    const index = text ? ordered.findIndex((row) => row.speechOrder === order) : 0;
-    if (text && index < 0 && (speech_id || ordered.length > 0 || start_order !== undefined)) {
+    const order = speech_id ? Number(speech_id.slice(22)) : (start_order ?? (text ? 0 : undefined));
+    const index = order === undefined ? 0 : ordered.findIndex((row) => row.speechOrder === order);
+    if (index < 0 && (speech_id || ordered.length > 0 || start_order !== undefined)) {
       const miss = {
         found: false,
         issue_id: id,
@@ -235,33 +234,32 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
             speech_id,
             reason: 'speech_not_found' as const,
             guidance:
-              'Use kokkai_get_meeting with this issue_id alone to see the available speech IDs and orders.',
+              'Use kokkai_get_meeting with this issue_id and limit: 100 to see available speech IDs and orders. Continue with next_order as start_order.',
           }
         : {
             ...miss,
             start_order: order,
             reason: 'order_not_found' as const,
             guidance:
-              'Use kokkai_get_meeting with this issue_id alone to see the available speech orders.',
+              'Use kokkai_get_meeting with this issue_id and limit: 100 to see available speech orders. Continue with next_order as start_order.',
           };
     }
-    const limit = Math.min(input.limit ?? 10, 100);
-    // A negative index can reach here only for an empty roster at the default start.
+    const limit = Math.min(input.limit ?? (text ? 10 : 100), 100);
+    // An empty roster with the default text start has no order-zero row.
     const pageStart = Math.max(index, 0);
-    const speeches = text
-      ? ordered.slice(pageStart, pageStart + limit).map(toSpeechText)
-      : ordered.map(toSpeechMetadata);
+    const rows = ordered.slice(pageStart, pageStart + limit);
+    const speeches = text ? rows.map(toSpeechText) : rows.map(toSpeechMetadata);
     const agenda = extractAgenda(ordered.find((row) => row.speechOrder === 0)?.speech);
     const notices: string[] = [];
-    if ((input.limit ?? 0) > 100) notices.push(clampedNotice);
+    if (input.limit !== undefined && input.limit > limit) notices.push(clampedNotice(input.limit));
     if (meeting.ocr) notices.push('Check machine-read text against the source PDF when available.');
     if (agenda.status !== 'extracted')
       notices.push(
         'An agenda was unavailable in this header. Consult the original minutes or PDF.',
       );
-    if (text && speeches.some((row) => 'text' in row && !row.text))
+    if (text && rows.some((row) => !row.speech))
       notices.push('Some speech text is unavailable. Consult the source PDF when available.');
-    const nextOrder = text ? (ordered[pageStart + speeches.length]?.speechOrder ?? null) : null;
+    const nextOrder = ordered[pageStart + rows.length]?.speechOrder ?? null;
     return {
       found: true,
       mode: text ? ('text' as const) : ('outline' as const),
@@ -269,8 +267,8 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
       agenda,
       total_speeches: ordered.length,
       returned: speeches.length,
-      start_order: text ? order : null,
-      limit: text ? limit : null,
+      start_order: order ?? rows[0]?.speechOrder ?? null,
+      limit,
       next_order: nextOrder,
       truncated: nextOrder !== null,
       speeches,
