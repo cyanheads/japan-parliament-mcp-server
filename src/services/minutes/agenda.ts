@@ -3,7 +3,7 @@
 import { z } from '@cyanheads/mcp-ts-core';
 
 const editor = 'japan-parliament-mcp-server';
-const heading = /^(?:○\s*)?本日の会議に付した案件\s*[:：]?$/u;
+const heading = /^(?:○\s*)?本日の[会會]議に付した(?:案件|事件)\s*[:：]?$/u;
 const rule = /^(?:[◇・\s]*[‐‑‒–—―−ーｰ─━═－-]){2,}[◇・\s]*$/u;
 const opening =
   /^(?:○\s*)?(?:午前|午後)\s*[〇零一二三四五六七八九十壱弐参拾0-9０-９]+\s*[時时](?:[〇零一二三四五六七八九十壱弐参拾0-9０-９\s]+分|\s*半)?\s*開[議会會]$/u;

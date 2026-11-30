@@ -6,6 +6,16 @@ const editor = 'japan-parliament-mcp-server';
 const excerptLength = 480;
 const precedingCodePoints = 120;
 const graphemes = new Intl.Segmenter('ja', { granularity: 'grapheme' });
+const modernKanji = new Map([
+  ['會', '会'],
+  ['經', '経'],
+  ['濟', '済'],
+  ['國', '国'],
+  ['關', '関'],
+  ['號', '号'],
+  ['發', '発'],
+  ['續', '続'],
+]);
 
 /** Speech text as requested, excerpted, or reported unavailable. */
 export const SpeechBodySchema = z.discriminatedUnion('kind', [
@@ -38,12 +48,17 @@ export const SpeechBodySchema = z.discriminatedUnion('kind', [
 ]);
 
 function foldText(text: string): string {
+  // The corresponding katakana letters and iteration marks are 0x60 code points higher.
+  const kana = text
+    .normalize('NFKC')
+    .replace(/[ぁ-ゖゝゞ]/gu, (character) => String.fromCharCode(character.charCodeAt(0) + 0x60))
+    .normalize('NFC');
   let folded = '';
-  for (const character of text.normalize('NFKC')) {
+  for (const character of kana) {
     // Uppercase expansions handle forms such as sharp S and Greek iota subscript.
     if (character === 'ı') folded += character;
     else if (character === 'ẞ') folded += 'ss';
-    else folded += character.toUpperCase().toLowerCase();
+    else folded += modernKanji.get(character) ?? character.toUpperCase().toLowerCase();
   }
   return folded;
 }
