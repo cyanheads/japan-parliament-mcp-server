@@ -1,6 +1,6 @@
 {
   "name": "@cyanheads/japan-parliament-mcp-server",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "mcpName": "io.github.cyanheads/japan-parliament-mcp-server",
   "description": "Search Japan's National Diet (Kokkai) speeches and sitting agendas since 1947, and read the original Japanese minutes via MCP. STDIO or Streamable HTTP.",
   "type": "module",
