@@ -95,7 +95,7 @@ function sessionTable(rows: string[][]): Response {
   return new Response(Buffer.concat(parts.map((part) => Buffer.from(part))));
 }
 
-it('rejects an invalid session row and decodes the repaired Shift_JIS table on retry', async () => {
+it('retries an invalid Shift_JIS table and serves each selection from the repaired table', async () => {
   // 第219回（臨時会） with a dissolution date, and 第220回（常会） with no end date.
   const dissolved = [
     '91e632313989f1816997d58e9e89ef816a',
@@ -134,4 +134,41 @@ it('rejects an invalid session row and decodes the repaired Shift_JIS table on r
   expect(fetch.mock.calls[1]?.[0]).toBe(
     'https://www.shugiin.go.jp/internet/itdb_annai.nsf/html/statics/shiryo/kaiki.htm',
   );
+  const cached = await runToolContract(listReferenceTool, { topic: 'sessions' });
+  expectSourceData(cached);
+  expect(cached.structuredContent).toEqual(repaired.structuredContent);
+  expect(cached.structuredContent).not.toHaveProperty('notices');
+  for (const [bounds, expected] of [
+    [{ session_from: 219 }, [219]],
+    [{ session_to: 220 }, [220]],
+    [{ session_from: 219, session_to: 220 }, [220, 219]],
+    [{ session_from: 220, session_to: 999 }, [220]],
+    [{ session_from: 999 }, []],
+  ] as const) {
+    const result = await runToolContract(listReferenceTool, { topic: 'sessions', ...bounds });
+    expectSourceData(result);
+    expect(result.structuredContent).toMatchObject({
+      data: expected.map((session) => ({ session })),
+      source: { name: '衆議院' },
+    });
+    if (expected.length === 0)
+      expect(result.structuredContent).toHaveProperty('notices', [expect.stringContaining('220')]);
+  }
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  { topic: 'sessions', session_from: 220, session_to: 219 },
+  { topic: 'houses', session_from: 1 },
+  { topic: 'search_syntax', session_to: 999 },
+] as const)('rejects an inapplicable session range before fetching %j', async (input) => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  const result = await runToolContract(listReferenceTool, input);
+  expect(result).toMatchObject({
+    isError: true,
+    structuredContent: { error: { data: { reason: 'invalid_filter', retryable: false } } },
+  });
+  expect(resultText(result)).toContain('invalid_filter');
+  expect(fetch).not.toHaveBeenCalled();
 });

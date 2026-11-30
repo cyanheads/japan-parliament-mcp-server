@@ -7,6 +7,7 @@ import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 
 import { formatKokkaiResult } from '@/mcp-server/tools/format-kokkai-result.js';
+import { sharedInputs } from '@/mcp-server/tools/search-filters.js';
 import { getSessions, sessionTableSource } from '@/services/reference/get-sessions.js';
 import {
   committeesReference,
@@ -35,8 +36,7 @@ const topicDataSchemas = {
         .strict()
         .describe('One official Diet session.'),
     )
-    .min(1)
-    .describe('All official session rows, newest first.'),
+    .describe('Matching official session rows, newest first.'),
   houses: z
     .array(
       z
@@ -120,13 +120,16 @@ export const listReferenceTool = tool('kokkai_list_reference', {
   input: z
     .object({
       topic: topicSchema.describe(
-        'Reference topic to retrieve. Sessions are read from the House of Representatives.',
+        'sessions: Diet session numbers and dates, read live from the House of Representatives. houses: house filter values and aliases. eras: Japanese era boundaries and date syntax. standing_committees: current statutory committee names. search_syntax: filter matching and paging rules.',
       ),
+      session_from: sharedInputs.session_from,
+      session_to: sharedInputs.session_to,
     })
     .strict(),
   output: z
     .object({
       topic: topicSchema.describe('Requested reference topic.'),
+      notices: z.array(z.string()).optional().describe('Guidance when no session matches.'),
       data: z
         .union([
           topicDataSchemas.sessions,
@@ -154,7 +157,16 @@ export const listReferenceTool = tool('kokkai_list_reference', {
     }),
   errors: [
     {
+      reason: 'invalid_filter',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'Session bounds accompany another topic or the first session exceeds the last.',
+      recovery:
+        'Use session bounds only with topic sessions. Supply either bound for one session or both in ascending order.',
+      retryable: false,
+    },
+    {
       reason: 'session_table_invalid',
+      thrownBy: 'service',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'The House of Representatives session table is unparseable or contains mismatched rows.',
       recovery:
@@ -163,6 +175,7 @@ export const listReferenceTool = tool('kokkai_list_reference', {
     },
     {
       reason: 'upstream_timeout',
+      thrownBy: 'service',
       code: JsonRpcErrorCode.Timeout,
       when: 'The session table network attempt or request deadline expired.',
       recovery: 'Call kokkai_list_reference again after the source has had time to respond.',
@@ -170,6 +183,7 @@ export const listReferenceTool = tool('kokkai_list_reference', {
     },
     {
       reason: 'upstream_unavailable',
+      thrownBy: 'service',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'The session table could not be fetched.',
       recovery: 'Call kokkai_list_reference again when the source is available.',
@@ -177,6 +191,7 @@ export const listReferenceTool = tool('kokkai_list_reference', {
     },
     {
       reason: 'upstream_access_denied',
+      thrownBy: 'service',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'The session table source denied access.',
       recovery: 'Wait for source access to recover before calling kokkai_list_reference again.',
@@ -184,16 +199,38 @@ export const listReferenceTool = tool('kokkai_list_reference', {
     },
     {
       reason: 'upstream_busy',
+      thrownBy: 'service',
       code: JsonRpcErrorCode.RateLimited,
       when: 'The session table source returned HTTP 429.',
       recovery: 'Wait for retryAfter seconds before calling kokkai_list_reference again.',
       retryable: true,
     },
   ],
-  async handler({ topic }, ctx) {
+  async handler({ topic, session_from, session_to }, ctx) {
+    const first = session_from ?? session_to;
+    const last = session_to ?? session_from;
+    if (first !== undefined && topic !== 'sessions')
+      throw ctx.fail('invalid_filter', 'Session bounds apply only to the sessions topic.');
     switch (topic) {
-      case 'sessions':
-        return { topic, data: await getSessions(ctx.signal), source: sessionTableSource };
+      case 'sessions': {
+        if (first !== undefined && last !== undefined && first > last)
+          throw ctx.fail('invalid_filter', 'session_from must be at or before session_to.');
+        const rows = await getSessions(ctx.signal);
+        const data =
+          first !== undefined && last !== undefined
+            ? rows.filter(({ session }) => session >= first && session <= last)
+            : rows;
+        return {
+          topic,
+          data,
+          source: sessionTableSource,
+          ...(data.length === 0 && {
+            notices: [
+              `No matching sessions. The newest listed session is ${Math.max(...rows.map(({ session }) => session))}.`,
+            ],
+          }),
+        };
+      }
       case 'houses':
         return housesReference;
       case 'eras':
