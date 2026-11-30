@@ -3,23 +3,22 @@
   "version": "0.1.0",
   "description": "Search Japanese National Diet speeches and read meeting minutes since 1947 via MCP. STDIO or Streamable HTTP.",
   "author": {
-    "name": "Casey Hand",
+    "name": "cyanheads",
     "email": "casey@caseyjhand.com",
-    "url": "https://caseyjhand.com"
+    "url": "https://github.com/cyanheads"
   },
   "homepage": "https://github.com/cyanheads/japan-parliament-mcp-server#readme",
   "repository": "https://github.com/cyanheads/japan-parliament-mcp-server",
   "license": "Apache-2.0",
-  "keywords": ["mcp", "mcp-server", "model-context-protocol", "japan", "national-diet", "parliament", "meeting-minutes"],
+  "keywords": ["ai-agents", "ai-tools", "typescript", "bun", "stdio", "streamable-http", "cyanheads", "mcp", "mcp-server", "model-context-protocol", "japan", "national-diet", "parliament", "meeting-minutes"],
   "mcpServers": "./.codex-plugin/mcp.json",
   "interface": {
     "displayName": "japan-parliament-mcp-server",
     "shortDescription": "Search Japanese National Diet speeches and read meeting minutes since 1947 via MCP. STDIO or Streamable HTTP.",
-    "longDescription": "Search Japanese National Diet speeches and read meeting minutes since 1947 via MCP. STDIO or Streamable HTTP.",
+    "longDescription": "Search the Japanese minutes of both houses of the National Diet from 1947 onward. Find speeches by topic or speaker, trace a bill through committee and plenary agendas, and open the surrounding exchange in the original Japanese. Results link back to the National Diet Library minutes and to the PDF when available.",
     "developerName": "cyanheads",
     "category": "research",
     "capabilities": ["Read"],
-    "websiteURL": "https://github.com/cyanheads/japan-parliament-mcp-server",
-    "defaultPrompt": []
+    "websiteURL": "https://github.com/cyanheads/japan-parliament-mcp-server"
   }
 }

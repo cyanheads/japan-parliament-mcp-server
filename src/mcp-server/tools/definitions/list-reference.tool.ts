@@ -115,7 +115,7 @@ const topicDataSchemas = {
 export const listReferenceTool = tool('kokkai_list_reference', {
   title: 'Look up National Diet reference data',
   description:
-    'Look up Diet session dates, house names and aliases, current standing committees, Japanese era dates, or syntax for searching the minutes. 両院 is a conference committee. Omit house in searches to search the entire corpus. Use kokkai_search_meetings to find historical and special committees.',
+    'Look up Diet session dates, house names and aliases, current standing committees, Japanese era dates, or syntax for searching the minutes.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z
     .object({

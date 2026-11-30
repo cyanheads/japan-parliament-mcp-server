@@ -116,7 +116,11 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
     start_order: integer
       .optional()
       .describe('Exact first speech order for an issue-ID text page. Zero opens the header.'),
-    limit: z.int().positive().optional().describe('Text rows per page, default 10, maximum 100.'),
+    limit: z
+      .int()
+      .positive()
+      .optional()
+      .describe('Text rows per page, default 10. Values above 100 are reduced to 100.'),
   }),
   output: detail,
   errors: [
@@ -242,8 +246,10 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
           };
     }
     const limit = Math.min(input.limit ?? 10, 100);
+    // A negative index can reach here only for an empty roster at the default start.
+    const pageStart = Math.max(index, 0);
     const speeches = text
-      ? ordered.slice(Math.max(index, 0), Math.max(index, 0) + limit).map(toSpeechText)
+      ? ordered.slice(pageStart, pageStart + limit).map(toSpeechText)
       : ordered.map(toSpeechMetadata);
     const agenda = extractAgenda(ordered.find((row) => row.speechOrder === 0)?.speech);
     const notices: string[] = [];
@@ -255,7 +261,7 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
       );
     if (text && speeches.some((row) => 'text' in row && !row.text))
       notices.push('Some speech text is unavailable. Consult the source PDF when available.');
-    const nextOrder = text ? (ordered[index + speeches.length]?.speechOrder ?? null) : null;
+    const nextOrder = text ? (ordered[pageStart + speeches.length]?.speechOrder ?? null) : null;
     return {
       found: true,
       mode: text ? ('text' as const) : ('outline' as const),

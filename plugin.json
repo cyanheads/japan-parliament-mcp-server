@@ -12,6 +12,13 @@
   "repository": "https://github.com/cyanheads/japan-parliament-mcp-server",
   "license": "Apache-2.0",
   "keywords": [
+    "ai-agents",
+    "ai-tools",
+    "typescript",
+    "bun",
+    "stdio",
+    "streamable-http",
+    "cyanheads",
     "mcp",
     "mcp-server",
     "model-context-protocol",

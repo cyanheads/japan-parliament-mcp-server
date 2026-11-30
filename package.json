@@ -46,6 +46,13 @@
     "start:http": "MCP_TRANSPORT_TYPE=http node dist/index.js"
   },
   "keywords": [
+    "ai-agents",
+    "ai-tools",
+    "typescript",
+    "bun",
+    "stdio",
+    "streamable-http",
+    "cyanheads",
     "mcp",
     "mcp-server",
     "model-context-protocol",

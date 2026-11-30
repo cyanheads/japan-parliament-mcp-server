@@ -100,7 +100,7 @@ async function retrieveSessions(cancellation: AbortSignal): Promise<DietSession[
   }
 }
 
-/** Get the current 24-hour snapshot, sharing in-flight work with independent callers. */
+/** Get the complete session table, cached for 24 hours after validation. */
 export async function getSessions(cancellation: AbortSignal): Promise<DietSession[]> {
   cancellation.throwIfAborted();
   if (cached && cached.expiresAt > performance.now()) return cached.rows;

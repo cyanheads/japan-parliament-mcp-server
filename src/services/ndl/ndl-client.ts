@@ -339,7 +339,7 @@ function getSource(endpoint: SourceData['endpoint'], url: URL, signal: AbortSign
   });
 }
 
-/** Retrieve a validated speech page using the fixed NDL speech endpoint. */
+/** Retrieve an NDL speech page in source order. Share in-flight requests for identical queries. */
 export async function searchSpeeches(
   params: URLSearchParams,
   signal: AbortSignal,
@@ -349,7 +349,7 @@ export async function searchSpeeches(
   return result.value;
 }
 
-/** Retrieve the full NDL meeting record by issue ID, or null on an exact miss. */
+/** Retrieve a complete sitting by issue ID for local paging, or null on an exact miss. */
 export async function getMeeting(issueId: string, signal: AbortSignal): Promise<NdlMeeting | null> {
   if (!/^[A-Za-z0-9]{21}$/.test(issueId)) {
     throw validationError('issue_id must contain 21 ASCII letters or digits.', {
