@@ -33,9 +33,11 @@ test('reports the public server identity on initialize', () => {
         name: 'japan-parliament-mcp-server',
         title: 'japan-parliament-mcp-server',
         version: packageManifest.version,
-        description:
-          'Search Japanese National Diet speeches and read meeting minutes since 1947 via MCP. STDIO or Streamable HTTP.',
+        description: packageManifest.description,
       },
+      instructions: expect.stringMatching(
+        /May 1947.*next_start.*next_order.*official source links/,
+      ),
     },
   });
 });
