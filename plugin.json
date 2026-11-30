@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "japan-parliament-mcp-server",
+  "version": "0.1.0",
+  "description": "Search Japanese National Diet speeches and read meeting minutes since 1947 via MCP. STDIO or Streamable HTTP.",
+  "author": {
+    "name": "Casey Hand",
+    "email": "casey@caseyjhand.com",
+    "url": "https://caseyjhand.com"
+  },
+  "homepage": "https://github.com/cyanheads/japan-parliament-mcp-server#readme",
+  "repository": "https://github.com/cyanheads/japan-parliament-mcp-server",
+  "license": "Apache-2.0",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "japan",
+    "national-diet",
+    "parliament",
+    "meeting-minutes"
+  ]
+}
