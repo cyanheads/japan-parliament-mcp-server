@@ -19,51 +19,57 @@
 
 </div>
 
+<div align="center">
+
+**Public Hosted Server:** [https://japan-parliament.caseyjhand.com/mcp](https://japan-parliament.caseyjhand.com/mcp)
+
+</div>
+
 ---
 
 ## Overview
 
-Minutes of Japan's National Diet in the original Japanese, from the [National Diet Proceedings Search System](https://kokkai.ndl.go.jp/) (国会会議録検索システム) run by the National Diet Library (NDL). Coverage runs from the first session in May 1947 to the latest sitting NDL has published, across plenary sittings and committees of both houses and the conference committees between them. Find who said what, locate a bill on printed sitting agendas, and read the debate around one speech. Runs as a stdio process or a local Streamable HTTP server.
+Minutes of Japan's National Diet in the original Japanese, from the [National Diet Proceedings Search System](https://kokkai.ndl.go.jp/) (国会会議録検索システム) run by the National Diet Library (NDL). Coverage runs from the first session in May 1947 to the latest sitting NDL has published, across plenary sittings and committees of both houses and the conference committees between them. Find who said what, locate a bill on printed sitting agendas, and read the debate around one speech. Runs as a stdio process, a local Streamable HTTP server, or the public hosted endpoint above.
 
 ### Tools
 
 | Tool | Description |
 |:---|:---|
-| `kokkai_search_speeches` | Find speeches by Japanese keywords, speaker, group, office, committee, or date, with excerpts or full text |
-| `kokkai_search_meetings` | Find sittings by header terms such as a bill title, with their printed agendas |
-| `kokkai_get_meeting` | Read a sitting's speaker outline, or a page of its original text from a given speech |
-| `kokkai_list_reference` | Look up session dates, houses, standing committees, Japanese eras, and search syntax |
+| `jpparl_search_speeches` | Find speeches by Japanese keywords, speaker, group, office, committee, or date, with excerpts or full text |
+| `jpparl_search_meetings` | Find sittings by header terms such as a bill title, with their printed agendas |
+| `jpparl_get_meeting` | Read a sitting's speaker outline, or a page of its original text from a given speech |
+| `jpparl_list_reference` | Look up session dates, houses, standing committees, Japanese eras, and search syntax |
 
 ## Capability reference
 
-### `kokkai_search_speeches` <sub>tool</sub>
+### `jpparl_search_speeches` <sub>tool</sub>
 
 - Filters: `keywords` (Japanese terms, space-separated AND, matched in the speech text), `speaker`, `speaker_group`, `speaker_position`, `speaker_role`, `meeting_name`, `house`, `issue_id`, `from` / `until` (YYYY-MM-DD, YYYY/M/D, YYYY年M月D日, or an era date such as `昭和22年5月20日`), and session or issue numbers. At least one is required; `closing_only` narrows another filter to sittings held while the Diet was out of session.
 - Each record carries `speech_id`, sitting and speaker metadata, and `body`. An excerpt contains up to 480 code points near a local keyword match or from the opening when there is no local match. Use `include_full_text: true` for the whole speech. When a speaker, group, or position filter matches more than one value on the page, `page_matches` counts each.
-- Up to 100 records per page (default 25), newest sitting first. Pass `next_start` back as `start` with the same filters and `limit`.
+- Up to 100 records per page (default 10), newest sitting first. Pass `next_start` back as `start` with the same filters and `limit`.
 
 ---
 
-### `kokkai_search_meetings` <sub>tool</sub>
+### `jpparl_search_meetings` <sub>tool</sub>
 
-- Takes the filters, paging, and order of `kokkai_search_speeches`, without the speaker fields, `issue_id`, or `include_full_text`. `keywords` match the sitting header (meeting name, attendance, printed agenda) instead of speech text, and a call with no filters lists the newest sittings.
-- Each record carries the `issue_id` for `kokkai_get_meeting`, sitting metadata, and `agenda`, whose `status` is `extracted`, `not_listed`, or `header_unavailable`. When it is not `extracted`, follow `meeting_url` or `pdf_url`.
+- Takes the filters, paging, and order of `jpparl_search_speeches`, without the speaker fields, `issue_id`, or `include_full_text`, and returns 25 records per page by default. `keywords` match the sitting header (meeting name, attendance, printed agenda) instead of speech text, and a call with no filters lists the newest sittings.
+- Each record carries the `issue_id` for `jpparl_get_meeting`, sitting metadata, and `agenda`, whose `status` is `extracted`, `not_listed`, or `header_unavailable`. The agenda is the header's `本日の会議に付した案件` list, with the `議事日程` entries its cross-references name, or the `議事日程` alone when the header prints no such list. When it is not `extracted`, follow `meeting_url` or `pdf_url`.
 - Use `closing_only: true` to find recess sittings. NDL can omit the `closing` label even when a sitting took place during recess.
 
 ---
 
-### `kokkai_get_meeting` <sub>tool</sub>
+### `jpparl_get_meeting` <sub>tool</sub>
 
-- Pass an `issue_id` for a speaker outline, 100 rows per page by default. Each row carries `speech_id`, `speech_order`, speaker fields, and `character_count`. Add `include_text: true` for the original text, 10 rows by default. Both modes accept `limit` up to 100. To continue, pass `next_order` as `start_order` with the same issue, mode, and limit.
+- Pass an `issue_id` for a speaker outline, 50 rows per page by default. Each row carries `speech_id`, `speech_order`, speaker fields, and `character_count`. Add `include_text: true` for the original text, 10 rows by default. Both modes accept `limit` up to 100. To continue, pass `next_order` as `start_order` with the same issue, mode, and limit.
 - A `speech_id` opens a text page starting at that speech. To read the question before an answer, use its `issue_id`, set `include_text: true`, and start at an earlier speech order from the outline. Pass exactly one ID.
 - A well-formed ID with no matching record returns `found: false`, a `reason` (`meeting_not_found`, `speech_not_found`, `order_not_found`), and `guidance` for finding the sitting or speech order.
 
 ---
 
-### `kokkai_list_reference` <sub>tool</sub>
+### `jpparl_list_reference` <sub>tool</sub>
 
 - Set `topic` to `sessions`, `houses`, `eras`, `standing_committees`, or `search_syntax`. For `sessions`, either `session_from` or `session_to` selects one session. Together they select an inclusive range, newest first. Omitting both returns the full House of Representatives table, cached for a day. The other topics are bundled.
-- `standing_committees` lists today's statutory names. For older records, take committee names from minutes of the period, found with `kokkai_search_meetings`.
+- `standing_committees` lists today's statutory names. For older records, take committee names from minutes of the period, found with `jpparl_search_meetings`.
 
 ## Features
 
@@ -82,12 +88,18 @@ Agent-friendly output:
 
 - Provenance in every result: `source` names 国会会議録検索システム, records carry `meeting_url`, `speech_url`, and `pdf_url` when NDL supplies one, and excerpts and extracted agendas carry `edited_by` so an agent can tell server-cut text from the source
 - Effective-query echo: `applied` returns the normalized filters (Gregorian dates, canonical `house`, `keyword_scope`) with the `start` and `limit` actually used, and `notices` explain empty pages, reduced limits, and OCR records
-- Lookup misses as data: `kokkai_get_meeting` answers a missing sitting or speech with `found: false` and a typed `reason`; failures carry typed reasons such as `invalid_filter`, `stale_start`, and `upstream_busy`
+- Lookup misses as data: `jpparl_get_meeting` answers a missing sitting or speech with `found: false` and a typed `reason`; failures carry typed reasons such as `invalid_filter`, `stale_start`, and `upstream_busy`
 - Lossless text: `content[]` carries the same JSON as `structuredContent`, keeping CRLF line breaks, full-width spaces, empty strings, and nulls, followed by the source links
 
 ## Getting started
 
-Add it to Claude Code:
+Connect to the hosted instance, no install:
+
+```sh
+claude mcp add --transport http japan-parliament-mcp-server https://japan-parliament.caseyjhand.com/mcp
+```
+
+Or run it locally:
 
 ```sh
 claude mcp add japan-parliament-mcp-server -- npx -y @cyanheads/japan-parliament-mcp-server
@@ -110,10 +122,10 @@ Example arguments, all for the House of Councillors' first plenary sitting on Ma
 
 | Tool | Arguments |
 |:---|:---|
-| `kokkai_search_meetings` | `{"house":"参議院","meeting_name":"本会議","from":"昭和22年5月20日","until":"昭和22年5月20日"}` |
-| `kokkai_search_speeches` | `{"issue_id":"100115254X00119470520","keywords":"民主議会","limit":5}` |
-| `kokkai_get_meeting` | `{"speech_id":"100115254X00119470520_025","limit":3}` |
-| `kokkai_list_reference` | `{"topic":"eras"}` |
+| `jpparl_search_meetings` | `{"house":"参議院","meeting_name":"本会議","from":"昭和22年5月20日","until":"昭和22年5月20日"}` |
+| `jpparl_search_speeches` | `{"issue_id":"100115254X00119470520","keywords":"民主議会","limit":5}` |
+| `jpparl_get_meeting` | `{"speech_id":"100115254X00119470520_025","limit":3}` |
+| `jpparl_list_reference` | `{"topic":"eras"}` |
 
 NDL needs no API key. For Docker or a source build, see [Running the server](#running-the-server).
 

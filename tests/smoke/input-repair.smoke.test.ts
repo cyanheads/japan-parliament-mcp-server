@@ -60,9 +60,9 @@ test('advertises ID patterns without changing argument repair or typed validatio
       .parse(await read());
     const issueId = '121905261X00120251101';
     for (const [name, field, valid] of [
-      ['kokkai_get_meeting', 'issue_id', [issueId]],
-      ['kokkai_search_speeches', 'issue_id', [issueId]],
-      ['kokkai_get_meeting', 'speech_id', [`${issueId}_015`, `${issueId}_0015`]],
+      ['jpparl_get_meeting', 'issue_id', [issueId]],
+      ['jpparl_search_speeches', 'issue_id', [issueId]],
+      ['jpparl_get_meeting', 'speech_id', [`${issueId}_015`, `${issueId}_0015`]],
     ] as const) {
       const pattern = tools.find((tool) => tool.name === name)?.inputSchema.properties[field]
         ?.pattern;
@@ -84,7 +84,7 @@ test('advertises ID patterns without changing argument repair or typed validatio
       id: 3,
       method: 'tools/call',
       params: {
-        name: 'kokkai_search_speeches',
+        name: 'jpparl_search_speeches',
         arguments: {
           issueId: ` ${issueId.toLowerCase()} `,
           limit: '5',
@@ -102,7 +102,7 @@ test('advertises ID patterns without changing argument repair or typed validatio
       jsonrpc: '2.0',
       id: 4,
       method: 'tools/call',
-      params: { name: 'kokkai_get_meeting', arguments: { speechId: `${issueId}_15` } },
+      params: { name: 'jpparl_get_meeting', arguments: { speechId: `${issueId}_15` } },
     });
     expect(await read(), stderr).toMatchObject({
       id: 4,

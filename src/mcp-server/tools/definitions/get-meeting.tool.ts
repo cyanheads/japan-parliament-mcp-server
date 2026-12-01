@@ -96,17 +96,17 @@ const detail = z
       ctx.addIssue({ code: 'custom', message: 'Incomplete lookup miss.' });
   });
 /** Page through the outline or original speeches of the same cached sitting. */
-export const getMeetingTool = tool('kokkai_get_meeting', {
+export const getMeetingTool = tool('jpparl_get_meeting', {
   title: 'Read National Diet minutes',
   description:
-    'Read National Diet minutes by issue_id or speech_id. An issue_id opens the speaker outline at the first available order, 100 rows by default. Set include_text for original Japanese text, 10 rows by default from order zero. A speech_id opens text at that exact speech. Continue with issue_id, next_order as start_order, and the same limit and mode.',
+    'Read National Diet minutes by issue_id or speech_id. An issue_id opens the speaker outline at the first available order, 50 rows by default. Set include_text for original Japanese text, 10 rows by default from order zero. A speech_id opens text at that exact speech. Continue with issue_id, next_order as start_order, and the same limit and mode.',
   annotations: readAnnotations,
   input: z.strictObject({
     issue_id: optionalId('issue').describe(
-      'Sitting ID of 21 ASCII letters or digits from kokkai_search_meetings or kokkai_search_speeches, such as 100115254X00119470520. Use exactly one of issue_id and speech_id.',
+      'Sitting ID of 21 ASCII letters or digits from jpparl_search_meetings or jpparl_search_speeches, such as 100115254X00119470520. Use exactly one of issue_id and speech_id.',
     ),
     speech_id: optionalId('speech').describe(
-      'Speech ID from kokkai_search_speeches or an outline, such as 100115254X00119470520_025: the sitting ID, an underscore, and a 3–4 digit speech order.',
+      'Speech ID from jpparl_search_speeches or an outline, such as 100115254X00119470520_025: the sitting ID, an underscore, and a 3–4 digit speech order.',
     ),
     include_text: z
       .boolean()
@@ -120,7 +120,7 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
       .positive()
       .optional()
       .describe(
-        'Rows per page, default 100 in outline mode or 10 in text mode. Values above 100 are reduced to 100.',
+        'Rows per page, default 50 in outline mode or 10 in text mode. Values above 100 are reduced to 100.',
       ),
   }),
   output: detail,
@@ -130,7 +130,7 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
       code: JsonRpcErrorCode.ValidationError,
       when: 'Invalid ID shape, or 19026/19036 attributable to a supplied ID',
       recovery:
-        'Copy the issue_id from kokkai_search_meetings or the speech_id from kokkai_search_speeches.',
+        'Copy the issue_id from jpparl_search_meetings or the speech_id from jpparl_search_speeches.',
       thrownBy: 'service',
       retryable: false,
     },
@@ -139,14 +139,14 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
       code: JsonRpcErrorCode.ValidationError,
       when: 'Conflicting get-meeting IDs, mode, or page controls',
       recovery:
-        'Call kokkai_get_meeting with exactly one ID. Use issue_id to set a starting order, or use speech_id with include_text omitted or true.',
+        'Call jpparl_get_meeting with exactly one ID. Use issue_id to set a starting order, or use speech_id with include_text omitted or true.',
       retryable: false,
     },
     {
       reason: 'pacer_shed',
       code: JsonRpcErrorCode.RateLimited,
       when: 'No queue capacity or queue time exhausted',
-      recovery: 'Wait for retryAfter seconds before calling kokkai_get_meeting again.',
+      recovery: 'Wait for retryAfter seconds before calling jpparl_get_meeting again.',
       thrownBy: 'service',
       retryable: true,
     },
@@ -154,7 +154,7 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
       reason: 'upstream_busy',
       code: JsonRpcErrorCode.RateLimited,
       when: 'NDL 19001 or HTTP 429 after any retry',
-      recovery: 'Wait for retryAfter seconds before calling kokkai_get_meeting again.',
+      recovery: 'Wait for retryAfter seconds before calling jpparl_get_meeting again.',
       thrownBy: 'service',
       retryable: true,
     },
@@ -162,7 +162,7 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
       reason: 'upstream_timeout',
       code: JsonRpcErrorCode.Timeout,
       when: 'Network or call deadline exhausted',
-      recovery: 'Call kokkai_get_meeting again after the source has had time to respond.',
+      recovery: 'Call jpparl_get_meeting again after the source has had time to respond.',
       thrownBy: 'service',
       retryable: true,
     },
@@ -170,7 +170,7 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
       reason: 'upstream_unavailable',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'Network failure after retries or transient HTTP outage',
-      recovery: 'Call kokkai_get_meeting again when the source is available.',
+      recovery: 'Call jpparl_get_meeting again when the source is available.',
       thrownBy: 'service',
       retryable: true,
     },
@@ -178,7 +178,7 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
       reason: 'upstream_access_denied',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'HTTP 403 or an access-denied page',
-      recovery: 'Wait for source access to recover before calling kokkai_get_meeting again.',
+      recovery: 'Wait for source access to recover before calling jpparl_get_meeting again.',
       thrownBy: 'service',
       retryable: false,
     },
@@ -186,7 +186,7 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
       reason: 'upstream_response_invalid',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'Bad success schema, unknown diagnostics, or rejection of server-generated controls such as 19005/19006/19027',
-      recovery: 'Use kokkai_get_meeting again when the source response is available.',
+      recovery: 'Use jpparl_get_meeting again when the source response is available.',
       thrownBy: 'service',
       retryable: false,
     },
@@ -214,7 +214,7 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
         ...(speech_id ? { speech_id } : {}),
         ...(start_order === undefined ? {} : { start_order }),
         guidance:
-          'Use kokkai_search_meetings to find the sitting and pass its issue_id to kokkai_get_meeting.',
+          'Use jpparl_search_meetings to find the sitting and pass its issue_id to jpparl_get_meeting.',
         source: ndlSource,
       };
     const meeting = toMeetingMetadata(record);
@@ -234,17 +234,17 @@ export const getMeetingTool = tool('kokkai_get_meeting', {
             speech_id,
             reason: 'speech_not_found' as const,
             guidance:
-              'Use kokkai_get_meeting with this issue_id and limit: 100 to see available speech IDs and orders. Continue with next_order as start_order.',
+              'Use jpparl_get_meeting with this issue_id to see available speech IDs and orders. Continue with next_order as start_order.',
           }
         : {
             ...miss,
             start_order: order,
             reason: 'order_not_found' as const,
             guidance:
-              'Use kokkai_get_meeting with this issue_id and limit: 100 to see available speech orders. Continue with next_order as start_order.',
+              'Use jpparl_get_meeting with this issue_id to see available speech orders. Continue with next_order as start_order.',
           };
     }
-    const limit = Math.min(input.limit ?? (text ? 10 : 100), 100);
+    const limit = Math.min(input.limit ?? (text ? 10 : 50), 100);
     // An empty roster with the default text start has no order-zero row.
     const pageStart = Math.max(index, 0);
     const rows = ordered.slice(pageStart, pageStart + limit);

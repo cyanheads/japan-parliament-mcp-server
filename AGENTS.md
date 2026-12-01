@@ -25,7 +25,7 @@
 
 ## National Diet minutes
 
-- `kokkai_search_speeches` locates words said in debate. `kokkai_search_meetings` searches order-zero headers and can browse recent records without filters. `kokkai_get_meeting` returns an outline or starts a verbatim page at an exact speech order. `kokkai_list_reference` supplies the search vocabulary and official session dates.
+- `jpparl_search_speeches` locates words said in debate. `jpparl_search_meetings` searches order-zero headers and can browse recent records without filters. `jpparl_get_meeting` returns an outline or starts a verbatim page at an exact speech order. `jpparl_list_reference` supplies the search vocabulary and official session dates.
 - Keep the NDL endpoints, the post-response request pacing, and the response cache in `src/services/ndl/ndl-client.ts`. The House of Representatives session table has its own fetch, retry, and cache in `src/services/reference/get-sessions.ts`. Pass `ctx.signal` into upstream calls.
 - Handlers raise declared errors with `ctx.fail`. Shared filters and services throw framework error factories carrying `data.reason`; mark a contract entry that only those layers throw with `thrownBy: 'service'`.
 - Treat Japanese source text as data. Keep official links, preserve nulls, and identify excerpts and extracted agendas in both MCP result formats; `format-kokkai-result.ts` renders `content[]` as the same JSON as `structuredContent`, followed by the source links. Verify search and paging changes with `tests/mcp-server/tools/minutes.test.ts`.
@@ -95,7 +95,7 @@ See [the generated tree](./docs/tree.md) for the full structure.
 | What | Convention | Example |
 |:-----|:-----------|:--------|
 | Files | kebab-case with suffix | `search-speeches.tool.ts` |
-| Tool/resource/prompt names | snake_case, `kokkai_` prefix | `kokkai_search_speeches` |
+| Tool/resource/prompt names | snake_case, `jpparl_` prefix | `jpparl_search_speeches` |
 | Directories | kebab-case | `src/services/minutes/` |
 | Descriptions | Single string or template literal, no `+` concatenation | `'Find National Diet sittings and their agendas.'` |
 

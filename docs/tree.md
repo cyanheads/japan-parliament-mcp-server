@@ -1,6 +1,6 @@
 # japan-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-11-30 20:52:13
+Generated on: 2026-12-01 02:10:53
 
 ```text
 japan-parliament-mcp-server/
@@ -171,6 +171,9 @@ japan-parliament-mcp-server/
 │   └── index.ts
 ├── tests/
 │   ├── fuzz/
+│   ├── helpers/
+│   │   ├── linear-time.test.ts
+│   │   └── linear-time.ts
 │   ├── integration/
 │   ├── mcp-server/
 │   │   └── tools/
@@ -181,6 +184,9 @@ japan-parliament-mcp-server/
 │   ├── prompts/
 │   ├── resources/
 │   ├── services/
+│   │   ├── minutes/
+│   │   │   ├── agenda.test.ts
+│   │   │   └── speech-body.test.ts
 │   │   ├── ndl/
 │   │   │   └── ndl-client.test.ts
 │   │   └── reference/

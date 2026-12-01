@@ -33,7 +33,7 @@ const speechRow = MeetingMetadataSchema.extend({
 const filters = ['speaker', 'speaker_group', 'speaker_position'] as const;
 function emptyNotices(input: z.infer<typeof speechInputSchema>) {
   const notices = [
-    'No matching speeches. Broaden the date or text filters in kokkai_search_speeches.',
+    'No matching speeches. Broaden the date or text filters in jpparl_search_speeches.',
   ];
   if (
     [input.keywords, input.speaker].some(
@@ -44,27 +44,27 @@ function emptyNotices(input: z.infer<typeof speechInputSchema>) {
     )
   )
     notices.push(
-      'Try Japanese keywords or a member’s Japanese name or hiragana reading in kokkai_search_speeches.',
+      'Try Japanese keywords or a member’s Japanese name or hiragana reading in jpparl_search_speeches.',
     );
   if (input.keywords && /[0-9０-９]/u.test(input.keywords))
     notices.push(
-      'Try printed kanji numerals in kokkai_search_speeches. See kokkai_list_reference with topic search_syntax.',
+      'Try printed kanji numerals in jpparl_search_speeches. See jpparl_list_reference with topic search_syntax.',
     );
   if (input.speaker_group)
     notices.push(
-      'Use part of the official Japanese 会派 name. See kokkai_list_reference with topic search_syntax.',
+      'Use part of the official Japanese 会派 name. See jpparl_list_reference with topic search_syntax.',
     );
   if (input.keywords)
     notices.push(
-      'To look for a bill or attendance in the sitting header, use kokkai_search_meetings.',
+      'To look for a bill or attendance in the sitting header, use jpparl_search_meetings.',
     );
   return notices;
 }
 /** Speech search retains the upstream page membership when a name matches multiple speakers. */
-export const searchSpeechesTool = tool('kokkai_search_speeches', {
+export const searchSpeechesTool = tool('jpparl_search_speeches', {
   title: 'Search National Diet speeches',
   description:
-    'Search Japanese National Diet speeches by topic, speaker, group, office, committee, or dates, newest dated sittings first. Keywords match the spoken text. Available text is excerpted to up to 480 Unicode code points near a local keyword match or from the opening if no term is matched locally. Set include_full_text for the whole speech. Pass speech_id to kokkai_get_meeting to read forward from that speech. To include earlier remarks, pass issue_id, include_text: true, and an earlier actual start_order.',
+    'Search Japanese National Diet speeches by topic, speaker, group, office, committee, or dates, newest dated sittings first. Keywords match the spoken text. Available text is excerpted to up to 480 Unicode code points near a local keyword match or from the opening if no term is matched locally. Set include_full_text for the whole speech. Pass speech_id to jpparl_get_meeting to read forward from that speech. To include earlier remarks, pass issue_id, include_text: true, and an earlier actual start_order.',
   annotations: readAnnotations,
   input: speechInputSchema,
   output: z.object({
@@ -90,7 +90,7 @@ export const searchSpeechesTool = tool('kokkai_search_speeches', {
       code: JsonRpcErrorCode.ValidationError,
       when: 'No effective speech filter, or unexpected NDL 19007 on speech search',
       recovery:
-        'Add a Japanese keyword, speaker, meeting, or date filter and call kokkai_search_speeches again.',
+        'Add a Japanese keyword, speaker, meeting, or date filter and call jpparl_search_speeches again.',
       thrownBy: 'service',
       retryable: false,
     },
@@ -99,7 +99,7 @@ export const searchSpeechesTool = tool('kokkai_search_speeches', {
       code: JsonRpcErrorCode.ValidationError,
       when: 'Disallowed keyword operator or quote',
       recovery:
-        'Use space-separated Japanese terms in kokkai_search_speeches. For OR, call kokkai_search_speeches separately for each alternative.',
+        'Use space-separated Japanese terms in jpparl_search_speeches. For OR, call jpparl_search_speeches separately for each alternative.',
       thrownBy: 'service',
       retryable: false,
     },
@@ -108,7 +108,7 @@ export const searchSpeechesTool = tool('kokkai_search_speeches', {
       code: JsonRpcErrorCode.ValidationError,
       when: 'Encoded request above 2,000 bytes, or an upstream 19020 attributable to query length',
       recovery:
-        'Shorten the Japanese terms or split the filters into separate calls to kokkai_search_speeches.',
+        'Shorten the Japanese terms or split the filters into separate calls to jpparl_search_speeches.',
       thrownBy: 'service',
       retryable: false,
     },
@@ -117,7 +117,7 @@ export const searchSpeechesTool = tool('kokkai_search_speeches', {
       code: JsonRpcErrorCode.ValidationError,
       when: 'Invalid date or range, NDL 19011–19014, 19018–19019, 19025 or 19028 where attributable to caller filters',
       recovery:
-        'Check kokkai_list_reference with topic search_syntax and call kokkai_search_speeches with corrected filters.',
+        'Check jpparl_list_reference with topic search_syntax and call jpparl_search_speeches with corrected filters.',
       thrownBy: 'service',
       retryable: false,
     },
@@ -125,7 +125,7 @@ export const searchSpeechesTool = tool('kokkai_search_speeches', {
       reason: 'invalid_identifier',
       code: JsonRpcErrorCode.ValidationError,
       when: 'Invalid ID shape, or 19026/19036 attributable to a supplied ID',
-      recovery: 'Copy an issue_id from kokkai_search_meetings or kokkai_search_speeches.',
+      recovery: 'Copy an issue_id from jpparl_search_meetings or jpparl_search_speeches.',
       thrownBy: 'service',
       retryable: false,
     },
@@ -133,7 +133,7 @@ export const searchSpeechesTool = tool('kokkai_search_speeches', {
       reason: 'stale_start',
       code: JsonRpcErrorCode.ValidationError,
       when: 'start is past the last matching record (NDL 19004)',
-      recovery: 'Restart kokkai_search_speeches at start 1 and use the returned next_start values.',
+      recovery: 'Restart jpparl_search_speeches at start 1 and use the returned next_start values.',
       thrownBy: 'service',
       retryable: false,
     },
@@ -141,7 +141,7 @@ export const searchSpeechesTool = tool('kokkai_search_speeches', {
       reason: 'pacer_shed',
       code: JsonRpcErrorCode.RateLimited,
       when: 'No queue capacity or queue time exhausted',
-      recovery: 'Wait for retryAfter seconds before calling kokkai_search_speeches again.',
+      recovery: 'Wait for retryAfter seconds before calling jpparl_search_speeches again.',
       thrownBy: 'service',
       retryable: true,
     },
@@ -149,7 +149,7 @@ export const searchSpeechesTool = tool('kokkai_search_speeches', {
       reason: 'upstream_busy',
       code: JsonRpcErrorCode.RateLimited,
       when: 'NDL 19001 or HTTP 429 after any retry',
-      recovery: 'Wait for retryAfter seconds before calling kokkai_search_speeches again.',
+      recovery: 'Wait for retryAfter seconds before calling jpparl_search_speeches again.',
       thrownBy: 'service',
       retryable: true,
     },
@@ -157,7 +157,7 @@ export const searchSpeechesTool = tool('kokkai_search_speeches', {
       reason: 'upstream_timeout',
       code: JsonRpcErrorCode.Timeout,
       when: 'Network or call deadline exhausted',
-      recovery: 'Call kokkai_search_speeches again after the source has had time to respond.',
+      recovery: 'Call jpparl_search_speeches again after the source has had time to respond.',
       thrownBy: 'service',
       retryable: true,
     },
@@ -165,7 +165,7 @@ export const searchSpeechesTool = tool('kokkai_search_speeches', {
       reason: 'upstream_unavailable',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'Network failure after retries or transient HTTP outage',
-      recovery: 'Call kokkai_search_speeches again when the source is available.',
+      recovery: 'Call jpparl_search_speeches again when the source is available.',
       thrownBy: 'service',
       retryable: true,
     },
@@ -173,7 +173,7 @@ export const searchSpeechesTool = tool('kokkai_search_speeches', {
       reason: 'upstream_access_denied',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'HTTP 403 or an access-denied page',
-      recovery: 'Wait for source access to recover before calling kokkai_search_speeches again.',
+      recovery: 'Wait for source access to recover before calling jpparl_search_speeches again.',
       thrownBy: 'service',
       retryable: false,
     },
@@ -181,7 +181,7 @@ export const searchSpeechesTool = tool('kokkai_search_speeches', {
       reason: 'upstream_response_invalid',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'Bad success schema, unknown diagnostics, or rejection of server-generated controls such as 19005/19006/19027',
-      recovery: 'Use kokkai_search_speeches again when the source response is available.',
+      recovery: 'Use jpparl_search_speeches again when the source response is available.',
       thrownBy: 'service',
       retryable: false,
     },

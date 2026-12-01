@@ -180,7 +180,7 @@ it('includes pagination recovery when NDL rejects a stale search continuation', 
   );
   const result = await settle(runToolContract(searchMeetingsTool, { start: 200 }));
   const recovery =
-    'Restart kokkai_search_meetings at start 1 and use the returned next_start values.';
+    'Restart jpparl_search_meetings at start 1 and use the returned next_start values.';
   expect(result).toMatchObject({
     isError: true,
     structuredContent: {
@@ -263,7 +263,7 @@ it('returns ordered search guidance for a zero-result envelope that omits rows',
       expect.stringContaining('Try Japanese keywords'),
       expect.stringContaining('printed kanji numerals'),
       expect.stringContaining('official Japanese 会派'),
-      expect.stringContaining('kokkai_search_meetings'),
+      expect.stringContaining('jpparl_search_meetings'),
     ],
   });
 });
@@ -342,6 +342,71 @@ it('retrieves header records without a date predicate and preserves multiline pr
   expect(resultText(result)).toContain(`](<${pdfURL}>)`);
 });
 
+it('expands a 議事日程 cross-reference in meeting search and flags an unresolved one', async () => {
+  const pointer = '　議事日程のとおり';
+  const scheduled = [
+    '　第一　ギャンブル等依存症対策基本法の一部を改正する法律案（衆議院提出）',
+    '　第二　社会保険労務士法の一部を\r\n　　改正する法律案（衆議院提出）',
+  ];
+  const resolved = `○議事日程　第二十九号\r\n　　令和七年六月十八日\r\n　　　午前十時開議\r\n${scheduled.join('\r\n')}\r\n　　　　━━━━━━━━━━━━━\r\n○本日の会議に付した案件\r\n${pointer}\r\n　　　　　─────・─────`;
+  const unresolved = `○本日の会議に付した案件\r\n${pointer}\r\n　　　　　─────・─────`;
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      ...counts(2, 2),
+      speechRecord: [
+        { ...meeting(), ...speech(0, resolved) },
+        { ...meeting(), ...speech(0, unresolved) },
+      ],
+    }),
+  );
+  const result = await settle(
+    runToolContract(searchMeetingsTool, { keywords: '社会保険労務士法' }),
+  );
+  expectSourceData(result);
+  expect(result.structuredContent).toMatchObject({
+    records: [
+      {
+        agenda: {
+          status: 'extracted',
+          items: [pointer, ...scheduled],
+          edited_by: 'japan-parliament-mcp-server',
+        },
+      },
+      { agenda: { status: 'not_listed', items: [], edited_by: null } },
+    ],
+    notices: [
+      'An agenda was unavailable in one or more headers. Consult the original minutes or PDF.',
+    ],
+  });
+});
+
+it('reads a 議事日程-only header as the meeting agenda', async () => {
+  const scheduleID = '100115254X00119470520';
+  const items = ['　第一　議長の選挙', '　第二　副議長の選挙'];
+  const header = `昭和二十二年五月二十日（火曜日）\r\n　　　午前十時九分開議\r\n　　　　━━━━━━━━━━━━━\r\n　議事日程　第一号\r\n　　昭和二十二年五月二十日\r\n　　　午前十時開議\r\n${items.join('\r\n')}\r\n　　　　━━━━━━━━━━━━━\r\n　　　〔事務総長小林次郎君議長席に着く。〕`;
+  const row = (speechOrder: number, body: string) => ({
+    ...speech(speechOrder, body),
+    speechID: `${scheduleID}_00${speechOrder}`,
+  });
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      ...counts(1, 1),
+      meetingRecord: [
+        { ...meeting(), issueID: scheduleID, speechRecord: [row(0, header), row(1, '発言')] },
+      ],
+    }),
+  );
+  const result = await settle(runToolContract(getMeetingTool, { issue_id: scheduleID }));
+  expectSourceData(result);
+  expect(result.structuredContent).toMatchObject({
+    found: true,
+    agenda: { status: 'extracted', items, edited_by: 'japan-parliament-mcp-server' },
+  });
+  expect(getMeetingTool.output.parse(result.structuredContent).notices).not.toContain(
+    'An agenda was unavailable in this header. Consult the original minutes or PDF.',
+  );
+});
+
 it('searches only the meeting header and returns a normal miss', async () => {
   fetch.mockResolvedValueOnce(Response.json(counts(0, 0)));
   const result = await settle(runToolContract(searchMeetingsTool, { keywords: '法案' }));
@@ -353,7 +418,7 @@ it('searches only the meeting header and returns a normal miss', async () => {
     next_start: null,
     records: [],
     applied: { keyword_scope: 'meeting_header', speech_order: 0 },
-    notices: [expect.stringContaining('kokkai_search_speeches')],
+    notices: [expect.stringContaining('jpparl_search_speeches')],
   });
 });
 
@@ -376,7 +441,7 @@ it('rejects a malformed result envelope and exposes only safe recovery', async (
     },
   });
   expect(resultText(result)).toContain(
-    'Use kokkai_search_meetings again when the source response is available.',
+    'Use jpparl_search_meetings again when the source response is available.',
   );
   expect(resultText(result)).not.toMatch(/Upstream private fixture|表示しない検索語/);
   expect(fetch).toHaveBeenCalledTimes(1);
@@ -410,20 +475,20 @@ it('pages the nested outline and follows real speech orders across text pages', 
     found: true,
     mode: 'outline',
     total_speeches: 502,
-    returned: 100,
+    returned: 50,
     start_order: 0,
-    limit: 100,
-    next_order: 100,
+    limit: 50,
+    next_order: 50,
     truncated: true,
     agenda: { status: 'extracted' },
   });
   const { speeches, next_order: nextOutlineOrder } = getMeetingTool.output.parse(
     outline.structuredContent,
   );
-  expect(speeches).toHaveLength(100);
+  expect(speeches).toHaveLength(50);
   if (!Array.isArray(speeches)) throw new Error('Expected speech metadata');
   expect(speeches[0]).toMatchObject({ speech_order: 0, header: true });
-  expect(speeches[99]).toMatchObject({ speech_order: 99 });
+  expect(speeches[49]).toMatchObject({ speech_order: 49 });
   for (const row of speeches) expect(row).not.toHaveProperty('text');
 
   if (nextOutlineOrder == null) throw new Error('Expected an outline continuation');
@@ -439,8 +504,8 @@ it('pages the nested outline and follows real speech orders across text pages', 
     mode: 'outline',
     total_speeches: 502,
     returned: 100,
-    start_order: 100,
-    next_order: 201,
+    start_order: 50,
+    next_order: 151,
     limit: 100,
     agenda: { status: 'extracted' },
     notices: ['limit 150 was reduced to 100, the per-call maximum.'],
@@ -516,7 +581,8 @@ it('pages the nested outline and follows real speech orders across text pages', 
     issue_id: issueID,
     speech_id: `${issueID}_0102`,
     meeting_url: meetingURL,
-    guidance: expect.stringContaining('available speech IDs and orders'),
+    guidance:
+      'Use jpparl_get_meeting with this issue_id to see available speech IDs and orders. Continue with next_order as start_order.',
   });
   for (const start_order of [102, 503]) {
     const missingOrder = await settle(
@@ -529,7 +595,8 @@ it('pages the nested outline and follows real speech orders across text pages', 
       issue_id: issueID,
       start_order,
       meeting_url: meetingURL,
-      guidance: expect.stringContaining('limit: 100'),
+      guidance:
+        'Use jpparl_get_meeting with this issue_id to see available speech orders. Continue with next_order as start_order.',
     });
   }
   expect(fetch).toHaveBeenCalledTimes(1);
@@ -547,7 +614,7 @@ it('carries the requested start_order when the issue ID has no meeting', async (
     reason: 'meeting_not_found',
     issue_id: unknown,
     start_order: 12,
-    guidance: expect.stringContaining('kokkai_search_meetings'),
+    guidance: expect.stringContaining('jpparl_search_meetings'),
   });
   expect(result.structuredContent).not.toHaveProperty('meeting_url');
 });
@@ -561,6 +628,19 @@ it('uppercases a lowercase issue ID before searching speeches', async () => {
   expectSourceData(result);
   expect(request().searchParams.get('issueID')).toBe(upper);
   expect(result.structuredContent).toMatchObject({ applied: { issue_id: upper } });
+});
+
+it('defaults speech search to 10 records and meeting search to 25', async () => {
+  fetch.mockResolvedValueOnce(Response.json(counts(0, 0)));
+  fetch.mockResolvedValueOnce(Response.json(counts(0, 0)));
+  const speeches = await settle(runToolContract(searchSpeechesTool, { keywords: '消費税' }));
+  expectSourceData(speeches);
+  expect(request().searchParams.get('maximumRecords')).toBe('10');
+  expect(speeches.structuredContent).toMatchObject({ applied: { limit: 10 } });
+  const meetings = await settle(runToolContract(searchMeetingsTool, { keywords: '消費税' }));
+  expectSourceData(meetings);
+  expect(request(1).searchParams.get('maximumRecords')).toBe('25');
+  expect(meetings.structuredContent).toMatchObject({ applied: { limit: 25 } });
 });
 
 it('uppercases a lowercase speech ID before reading the meeting', async () => {
@@ -618,7 +698,7 @@ it('opens an empty meeting roster at the default text position', async () => {
     returned: 0,
     total_speeches: 0,
     start_order: null,
-    limit: 100,
+    limit: 50,
     next_order: null,
     truncated: false,
     speeches: [],

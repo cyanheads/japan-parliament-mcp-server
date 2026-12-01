@@ -113,7 +113,7 @@ it('retries an invalid Shift_JIS table and serves each selection from the repair
     isError: true,
     structuredContent: { error: { data: { reason: 'session_table_invalid', retryable: false } } },
   });
-  expect(resultText(result)).toContain('kokkai_list_reference with topic sessions');
+  expect(resultText(result)).toContain('jpparl_list_reference with topic sessions');
 
   const repaired = await runToolContract(listReferenceTool, { topic: 'sessions' });
   expectSourceData(repaired);

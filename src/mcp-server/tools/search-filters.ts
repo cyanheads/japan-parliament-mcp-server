@@ -54,6 +54,12 @@ export function optionalId(kind: keyof typeof idShapes) {
 // Form clients validate the advertised schema before submitting empty select fields.
 const blankField = z.string().regex(/^\s*$/u).pipe(z.literal('')).describe('Blank means omitted.');
 const count = z.int().positive();
+/** Default page size per search tool; an excerpt row weighs several times a sitting row. */
+const defaultLimits = { speeches: 10, meetings: 25 } as const;
+const limitInput = (fallback: number) =>
+  count
+    .optional()
+    .describe(`Number of results, default ${fallback}. Values above 100 are reduced to 100.`);
 export const sharedInputs = {
   keywords: term.describe(
     'Japanese terms separated by spaces, all of which must match (AND). Write numerals as printed, such as 百兆円. Double quotes and standalone uppercase AND, OR, and NOT are rejected.',
@@ -99,12 +105,11 @@ export const sharedInputs = {
     .describe(
       'One-based result position. Start at 1, then pass the previous next_start with the same filters and limit.',
     ),
-  limit: count
-    .optional()
-    .describe('Number of results, default 25. Values above 100 are reduced to 100.'),
+  limit: limitInput(defaultLimits.meetings),
 };
 export const speechInputs = {
   ...sharedInputs,
+  limit: limitInput(defaultLimits.speeches),
   speaker: term.describe(
     'Part of a Japanese speaker name, or a member’s hiragana reading (石破茂 or いしばしげる). Spaces separate alternatives (OR).',
   ),
@@ -264,7 +269,7 @@ export function makeSearch(
       { reason: 'missing_search_condition' },
     );
   const start = input.start ?? 1;
-  const limit = Math.min(input.limit ?? 25, 100);
+  const limit = Math.min(input.limit ?? defaultLimits[mode], 100);
   if (keywords) params.set('searchRange', mode === 'speeches' ? '本文' : '冒頭');
   if (input.closing_only) params.set('closing', 'true');
   params.set('startRecord', String(start));

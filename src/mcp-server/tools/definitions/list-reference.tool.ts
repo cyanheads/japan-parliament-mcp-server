@@ -89,7 +89,7 @@ const topicDataSchemas = {
     )
     .min(1)
     .describe(
-      'Current statutory standing committees. Use kokkai_search_meetings for historical and special committees.',
+      'Current statutory standing committees. Use jpparl_search_meetings for historical and special committees.',
     ),
   search_syntax: z
     .object({
@@ -112,7 +112,7 @@ const topicDataSchemas = {
 };
 
 /** Look up official reference data and guidance for searching the National Diet minutes. */
-export const listReferenceTool = tool('kokkai_list_reference', {
+export const listReferenceTool = tool('jpparl_list_reference', {
   title: 'Look up National Diet reference data',
   description:
     'Look up Diet session dates, house names and aliases, current standing committees, Japanese era dates, or syntax for searching the minutes.',
@@ -170,7 +170,7 @@ export const listReferenceTool = tool('kokkai_list_reference', {
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'The House of Representatives session table is unparseable or contains mismatched rows.',
       recovery:
-        'Consult the House of Representatives session table and call kokkai_list_reference with topic sessions when the table is available.',
+        'Consult the House of Representatives session table and call jpparl_list_reference with topic sessions when the table is available.',
       retryable: false,
     },
     {
@@ -178,7 +178,7 @@ export const listReferenceTool = tool('kokkai_list_reference', {
       thrownBy: 'service',
       code: JsonRpcErrorCode.Timeout,
       when: 'The session table network attempt or request deadline expired.',
-      recovery: 'Call kokkai_list_reference again after the source has had time to respond.',
+      recovery: 'Call jpparl_list_reference again after the source has had time to respond.',
       retryable: true,
     },
     {
@@ -186,7 +186,7 @@ export const listReferenceTool = tool('kokkai_list_reference', {
       thrownBy: 'service',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'The session table could not be fetched.',
-      recovery: 'Call kokkai_list_reference again when the source is available.',
+      recovery: 'Call jpparl_list_reference again when the source is available.',
       retryable: true,
     },
     {
@@ -194,7 +194,7 @@ export const listReferenceTool = tool('kokkai_list_reference', {
       thrownBy: 'service',
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'The session table source denied access.',
-      recovery: 'Wait for source access to recover before calling kokkai_list_reference again.',
+      recovery: 'Wait for source access to recover before calling jpparl_list_reference again.',
       retryable: false,
     },
     {
@@ -202,7 +202,7 @@ export const listReferenceTool = tool('kokkai_list_reference', {
       thrownBy: 'service',
       code: JsonRpcErrorCode.RateLimited,
       when: 'The session table source returned HTTP 429.',
-      recovery: 'Wait for retryAfter seconds before calling kokkai_list_reference again.',
+      recovery: 'Wait for retryAfter seconds before calling jpparl_list_reference again.',
       retryable: true,
     },
   ],

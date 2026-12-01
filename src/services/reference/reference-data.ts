@@ -128,7 +128,7 @@ export const searchSyntaxReference = {
       },
       {
         field: 'start, limit',
-        rule: 'For the next search page, pass next_start as start with the same filters and limit. Start defaults to 1. Limit defaults to 25 and is capped at 100.',
+        rule: 'For the next search page, pass next_start as start with the same filters and limit. Start defaults to 1. Limit defaults to 10 for speeches and 25 for meetings, and is capped at 100.',
       },
       {
         field: 'start_order, limit',
@@ -136,9 +136,9 @@ export const searchSyntaxReference = {
       },
     ],
     notes: [
-      'kokkai_search_speeches needs at least one search filter. kokkai_search_meetings with no filters returns the newest sitting headers.',
+      'jpparl_search_speeches needs at least one search filter. jpparl_search_meetings with no filters returns the newest sitting headers.',
       'NDL generally folds letter case, full- and half-width characters, hiragana and katakana, small and regular kana, and variant kanji. Use printed kanji numerals for numbers in remarks, such as 三十名.',
-      'Use kokkai_search_meetings to discover historical and special committee names.',
+      'Use jpparl_search_meetings to discover historical and special committee names.',
     ],
     help_url: ndlHelpUrl,
   },
