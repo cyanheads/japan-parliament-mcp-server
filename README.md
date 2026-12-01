@@ -147,6 +147,12 @@ The server has no settings of its own; the table lists the common framework ones
 
 See [`.env.example`](./.env.example) for the other framework overrides.
 
+### Usage reports
+
+Usage reporting is off by default. Set `MCP_USAGE_REPORTING=true` in a local or self-hosted server's environment to send a summary of tool-call counts, failure kinds, and latency buckets to `https://telemetry.cyanheads.com/v1/reports` daily and at shutdown. Reports include a pseudonymous installation ID scoped to the receiver's origin. They omit argument values, tool outputs, error messages, and upstream hosts. Windows with no tool calls produce no report.
+
+Set `DO_NOT_TRACK=1` or `MCP_USAGE_REPORTING=false` to turn reporting off. Set `MCP_USAGE_REPORTING_ENDPOINT` to an alternate HTTPS receiver, or an HTTP receiver on loopback. Invalid settings disable reporting and print a warning.
+
 ## Running the server
 
 ### Local development
