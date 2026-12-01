@@ -17,9 +17,18 @@ const scheduleTime = /^(?:午前|午後|正午)[^開本]*(?:開[議会會]|本�
 const note = /^〔[^〕]*〕$/u;
 // A 議事日程 that continues past a rule does so under a category heading, which may also open it.
 const category = /^(?:請\s*願|陳\s*情)(?:日\s*程)?$/u;
+const inlineCategory = /^(?:(?:請\s*願|陳\s*情)日\s*程|請\s+願|陳\s+情)$/u;
+const committee = /^（[^（）]+委員会）$/u;
 // A dotted line separates sections inside a 議事日程 without ending it.
 const dotted = /^[…‥]{2,}$/u;
 const scheduleNumber = new RegExp(`^第\\s*([${numeral}]+)`, 'u');
+const damagedScheduleNumber = new RegExp(`^節\\s*[${numeral}]+[\\s、．.)）]`, 'u');
+/**
+ * Printed petition ordinals can have ○ for zero, 大 for 六, or no gap before the title.
+ * A wrapped citation ending in digits and 号） continues the preceding title.
+ */
+const barePetitionNumber =
+  /^(?:[〇○一二三四五六七八九]{2,}(?:[ \t　]+(?=\S)|(?![〇○一二三四五六七八九]|[号號][）)]$)(?=\p{Script=Han}))|大[〇○一二三四五六七八九]{2}[ \t　]+(?=\S))/u;
 // An agenda entry that names one 日程 number before its title stands for that 議事日程 entry.
 const namedSchedule = new RegExp(`^(?:[一１1][、，,．.]\\s*)?日程\\s*第\\s*([${numeral}]+)`, 'u');
 // Cross-references are matched on the whole entry with whitespace removed.
@@ -31,6 +40,10 @@ const scheduleReference = new RegExp(
 const referenceTerm = new RegExp(
   `(より|から|乃至|及び|並びに|[、，])?(?:日程)?第([${numeral}]+)`,
   'gu',
+);
+const mixedPetitionRange = new RegExp(
+  `^(?:[一１1][、，,．.])?日程第([${numeral}]+)(?:より|から|乃至)(?:日程)?第([${numeral}]+)(?:まで)?の請願及び.`,
+  'u',
 );
 const numeralValues = new Map([
   ['〇', 0],
@@ -56,7 +69,7 @@ const numeralValues = new Map([
 type Line = { start: number; end: number; indentation: number; trimmed: string };
 type Entry = { start: number; end: number; number: number | undefined };
 type Range = { from: number; to: number };
-type Reference = 'all' | Range[];
+type Reference = { targets: 'all' | Range[]; concrete: boolean };
 
 /** Extraction status, source item text, and the editor when items were extracted. */
 export const AgendaSchema = z.object({
@@ -93,7 +106,7 @@ export function extractAgenda(text: string | null | undefined): z.infer<typeof A
     indentation: line[0].length - line[0].trimStart().length,
     trimmed: line[0].trim(),
   }));
-  const scheduled = readSchedule(lines).flatMap(segment);
+  const scheduled = readSchedule(lines).flatMap((run) => segment(run, 'schedule'));
   const listed = readListed(lines);
 
   let entries: Entry[];
@@ -115,7 +128,7 @@ export function extractAgenda(text: string | null | undefined): z.infer<typeof A
         entries.push(item);
       }
     };
-    for (const entry of segment(listed)) {
+    for (const entry of segment(listed, 'listed')) {
       entries.push(entry);
       const item = text.slice(entry.start, entry.end);
       const reference = scheduleReferenceOf(item);
@@ -129,14 +142,15 @@ export function extractAgenda(text: string | null | undefined): z.infer<typeof A
         }
         continue;
       }
+      if (reference.concrete) concrete = true;
       // After a 議事日程のとおり expansion, every scheduled entry is already emitted.
       if (everything) continue;
-      if (reference === 'all') {
+      if (reference.targets === 'all') {
         everything = true;
         emit(scheduled);
         continue;
       }
-      for (const range of reference) {
+      for (const range of reference.targets) {
         const key = `${range.from}-${range.to}`;
         if (expanded.has(key)) continue;
         expanded.add(key);
@@ -185,7 +199,7 @@ function readSchedule(lines: Line[]): Line[][] {
     if (heading.test(trimmed) || scheduleHeading.test(trimmed)) break;
     if (trimmed === '') continue;
     if (runs.length === 0 && run.length === 0) {
-      if ([explicitEntry, scheduleNumber, category].some((shape) => shape.test(trimmed))) {
+      if (category.test(trimmed) || startsScheduleEntry(trimmed)) {
         run.push(line);
       } else if (
         ![rule, dotted, scheduleDate, scheduleTime, note].some((shape) => shape.test(trimmed))
@@ -215,19 +229,38 @@ function readSchedule(lines: Line[]): Line[][] {
   return runs.filter((entries) => entries.length > 0);
 }
 
-/** Split agenda lines into entries: a marked or base-indent line starts one, deeper lines continue it. */
-function segment(rows: Line[]): Entry[] {
-  const baseIndentation = rows.reduce(
-    (least, row) => Math.min(least, row.indentation),
-    Number.POSITIVE_INFINITY,
+/** A printed schedule marker or complete heading starts an entry at any indentation. */
+function startsScheduleEntry(line: string): boolean {
+  return (
+    explicitEntry.test(line) ||
+    scheduleNumber.test(line) ||
+    damagedScheduleNumber.test(line) ||
+    // A bare 請願 can be the last wrapped word of a petition title.
+    inlineCategory.test(line) ||
+    committee.test(line)
   );
+}
+
+/** The 本日 list can be unnumbered, so it also starts entries at its base indentation. */
+function segment(rows: Line[], block: 'schedule' | 'listed'): Entry[] {
+  const baseIndentation =
+    block === 'listed'
+      ? rows.reduce((least, row) => Math.min(least, row.indentation), Number.POSITIVE_INFINITY)
+      : undefined;
   const entries: Entry[] = [];
+  let entryIndentation: number | undefined;
   for (const row of rows) {
     const current = entries.at(-1);
-    if (current && row.indentation !== baseIndentation && !explicitEntry.test(row.trimmed)) {
+    const startsEntry =
+      block === 'schedule'
+        ? startsScheduleEntry(row.trimmed) ||
+          (row.indentation === entryIndentation && barePetitionNumber.test(row.trimmed))
+        : row.indentation === baseIndentation || explicitEntry.test(row.trimmed);
+    if (current && !startsEntry) {
       current.end = row.end;
       continue;
     }
+    entryIndentation = row.indentation;
     const number = scheduleNumber.exec(row.trimmed)?.[1];
     entries.push({
       start: row.start,
@@ -238,10 +271,14 @@ function segment(rows: Line[]): Entry[] {
   return entries;
 }
 
-/** The 議事日程 entries an agenda line refers to, or undefined when it is not a bare cross-reference. */
+/** A 本日 pointer may also name additional business after its opening petition range. */
 function scheduleReferenceOf(item: string): Reference | undefined {
   const compact = item.replace(/\s+/gu, '');
-  if (wholeSchedule.test(compact)) return 'all';
+  if (wholeSchedule.test(compact)) return { targets: 'all', concrete: false };
+  const mixed = mixedPetitionRange.exec(compact);
+  if (mixed?.[1] !== undefined && mixed[2] !== undefined) {
+    return { targets: [{ from: numberOf(mixed[1]), to: numberOf(mixed[2]) }], concrete: true };
+  }
   const terms = scheduleReference.exec(compact)?.[1];
   if (terms === undefined) return;
   const ranges: { from: number; to: number }[] = [];
@@ -251,7 +288,7 @@ function scheduleReferenceOf(item: string): Reference | undefined {
     if (last && (joiner === 'より' || joiner === 'から' || joiner === '乃至')) last.to = value;
     else ranges.push({ from: value, to: value });
   }
-  return ranges;
+  return { targets: ranges, concrete: false };
 }
 
 /**

@@ -163,6 +163,21 @@ describe('extractAgenda with a 議事日程 block', () => {
     expect(extractAgenda(header)).toEqual(extracted(items));
   });
 
+  it('keeps printed petition ordinals with OCR variation separate from title continuations', () => {
+    const items = [
+      '　三七七　同外一件（中垣國男君紹介）（第九五\r\n　　　　　九\r\n　六号）',
+      '　一五九　同（愛知揆一君紹介）（第一〇九七\r\n　　　　　号）',
+      '　一六○　同（井上泉君紹介）（第一〇九八号）',
+      '　三七〇　同（大橋敏雄君紹介）（第二四二四\r\n　　　　　号）',
+      '　三七一社会福祉協議会の活動強化に関する請願',
+      '　六〇一　同（坂本恭一君紹介）（第七五九七\r\n　　　　　号）',
+      '　大〇二　同（嶋崎譲君紹介）（第七五九八号）',
+      '　　　三　プラスチック成型用原料の需給安定に\r\n　　　　　関する請願（神崎敏雄君紹介）（第九\r\n　　　　　〇\r\n　　　五六号）',
+    ];
+    const header = ['　議事日程　第一号', '　　請願日程', ...items, heavyRule].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted(['　　請願日程', ...items]));
+  });
+
   it('stops at a rule followed by debate arrangements rather than agenda entries', () => {
     const item = '　第一　國務大臣の演説に関する件';
     const header = `　議事日程　第四十九号\r\n　　昭和二十二年十一月十三日\r\n　　　午前十時開議\r\n${item}\r\n　　　　—————————————\r\n一、所見開陳の範囲\r\n　　道義の高揚\r\n二、発言者の数及び発言時間\r\n　　　　—————————————`;
@@ -280,6 +295,12 @@ describe('extractAgenda with a 議事日程 block', () => {
 });
 
 describe('extractAgenda without 議事日程 expansion', () => {
+  it('groups unmarked 本日 entries by their base indentation after a numbered schedule', () => {
+    const listed = ['　会期の件\r\n　　（委員長報告）', '　議員辞職の件'];
+    const header = `議事日程　第一号\r\n　第一　議長の選挙\r\n${heavyRule}\r\n○本日の会議に付した案件\r\n${listed.join('\r\n')}\r\n${heavyRule}`;
+    expect(extractAgenda(header)).toEqual(extracted(listed));
+  });
+
   it('keeps a full 本日 list and ignores the 議事日程 block it repeats', () => {
     const listed = [
       '　日程第一　日本放送協会令和二年度財産目録、貸借対照表、損益計算書、資本等変動計算書及びキャッシュ・フロー計算書',
@@ -303,6 +324,12 @@ describe('extractAgenda without 議事日程 expansion', () => {
     const listed = ['　一、議員辞職の件', '　以下　議事日程のとおり'];
     const header = `○本日の会議に付した案件\r\n${listed.join('\r\n')}\r\n${closingRule}`;
     expect(extractAgenda(header)).toEqual(extracted(listed));
+  });
+
+  it('keeps unresolved mixed petition business without a printed schedule', () => {
+    const item = '　一、日程第四乃至第六の請願及び港湾整備に関する請願';
+    const header = `○本日の会議に付した案件\r\n${item}\r\n${closingRule}`;
+    expect(extractAgenda(header)).toEqual(extracted([item]));
   });
 
   it.each([
@@ -369,6 +396,33 @@ describe('agenda extraction cost', { timeout: 0 }, () => {
         header: `○本日の会議に付した案件\n　一、${'§1 x'.repeat(size / 4)}\ny`,
         items: 2,
       }),
+    },
+    {
+      shape: 'a long candidate numeral followed by a near-miss petition range',
+      build: (size: number) => ({
+        header: `○本日の会議に付した案件\n　一、日程第${'一'.repeat(size)}より第三九の請願及び\n──`,
+        items: 1,
+      }),
+    },
+    {
+      shape: 'repeated mixed petition ranges',
+      build: (size: number) => {
+        const mixed = repeated('　一、日程第一より第二までの請願及び設置に関する請願\n', size);
+        return {
+          header: `議事日程　第一号\n　第一　件\n　第二　件\n──\n○本日の会議に付した案件\n${mixed.text}──`,
+          items: mixed.count + 2,
+        };
+      },
+    },
+    {
+      shape: 'a long parenthesized continuation followed by many deep committee headings',
+      build: (size: number) => {
+        const committees = repeated('　　　　　（特別委員会）\n　　　一　請願\n', size / 2);
+        return {
+          header: `議事日程　第一号\n　第一　件\n　（${'あ'.repeat(size / 2)}委員会提出）\n${committees.text}──`,
+          items: committees.count * 2 + 1,
+        };
+      },
     },
   ])('stays linear for $shape from 5k to 320k characters', ({ build }) => {
     expectLinearCost((size) => {

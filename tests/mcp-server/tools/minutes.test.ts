@@ -407,6 +407,70 @@ it('reads a 議事日程-only header as the meeting agenda', async () => {
   );
 });
 
+const mixed = '　一、日程第四より第六までの請願及びロッ\r\n　　キード事件の徹底解明に関する請願';
+const overlap = '　一、日程第五より第七まで';
+const all = '　以下議事日程のとおり';
+const nextListed = '　一、委員会の審査及び調査を閉会中も継続するの件';
+const named = '　一、日程第五　通学路の整備に関する請願';
+const petitions = [
+  '　第四　豪雪対策に関する請願',
+  '　第五　通学路の整備に関する請願',
+  '　第六　災害復旧に関する\r\n　　請願',
+  '　第七　北方領土復帰実現に関する請願',
+];
+const scheduleEntries = [
+  '　第九　製塩施設法案（内閣提出、\r\n　衆議院送付）（委員長報告）',
+  '　第一〇　航空法案\r\n　（内閣提出）',
+  '　第九七　木谷川砂防工事施行に関\r\nする請願（委員長報告）',
+  '　第九八　天郷川砂防工事施行に関する請願',
+  '　　　　　（物価問題等に関する特別委員会）',
+  '　　　一　物価安定対策の確立に関する請願',
+];
+
+it.each([
+  {
+    name: 'a mixed petition range with overlapping pointers and a titled entry',
+    id: '108015254X01819770609',
+    keywords: '豪雪対策',
+    header: [
+      '議事日程　第一号',
+      ...petitions,
+      '──',
+      '○本日の会議に付した案件',
+      named,
+      mixed,
+      overlap,
+      all,
+      nextListed,
+      '──',
+    ],
+    items: [named, mixed, petitions[0], petitions[2], overlap, petitions[3], all, nextListed],
+  },
+  {
+    name: 'schedule titles wrapped at the base indent or to its left, and a deep committee heading',
+    id: '101315254X06119520703',
+    keywords: '製塩施設法案',
+    header: ['議事日程　第二号', ...scheduleEntries, '──'],
+    items: scheduleEntries,
+  },
+])('returns $name in meeting lookup and search', async ({ id, keywords, header, items }) => {
+  const metadata = { ...meeting(), issueID: id };
+  const row = { ...speech(0, header.join('\r\n')), speechID: `${id}_000` };
+  fetch.mockResolvedValueOnce(
+    Response.json({ ...counts(1, 1), meetingRecord: [{ ...metadata, speechRecord: [row] }] }),
+  );
+  fetch.mockResolvedValueOnce(
+    Response.json({ ...counts(1, 1), speechRecord: [{ ...metadata, ...row }] }),
+  );
+  const agenda = { status: 'extracted', items, edited_by: 'japan-parliament-mcp-server' };
+  const lookup = await settle(runToolContract(getMeetingTool, { issue_id: id, limit: 1 }));
+  expectSourceData(lookup);
+  const search = await settle(runToolContract(searchMeetingsTool, { keywords, limit: 1 }));
+  expectSourceData(search);
+  expect(lookup.structuredContent).toMatchObject({ agenda });
+  expect(search.structuredContent).toMatchObject({ records: [{ agenda }] });
+});
+
 it('searches only the meeting header and returns a normal miss', async () => {
   fetch.mockResolvedValueOnce(Response.json(counts(0, 0)));
   const result = await settle(runToolContract(searchMeetingsTool, { keywords: '法案' }));
