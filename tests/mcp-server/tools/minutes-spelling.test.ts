@@ -186,6 +186,31 @@ it.each([
   },
 );
 
+it.each([
+  { keywords: 'きやつち', printed: 'キャッチ' },
+  { keywords: '闘争', printed: '鬪爭' },
+])('excerpts $printed for $keywords on both surfaces', async ({ keywords, printed }) => {
+  const source = `${'前'.repeat(600)}𠮷${printed}${'末'.repeat(480)}`;
+  fetch.mockResolvedValueOnce(
+    Response.json({ ...page(1, 1), speechRecord: [{ ...meeting, ...speech(1, source) }] }),
+  );
+  const result = await finish(runToolContract(searchSpeechesTool, { keywords }));
+  expectSourceData(result);
+  expect(result.structuredContent).toMatchObject({
+    records: [
+      {
+        body: {
+          kind: 'excerpt',
+          text: `${'前'.repeat(119)}𠮷${printed}${'末'.repeat(360 - Array.from(printed).length)}`,
+          cut: true,
+          basis: 'match',
+          edited_by: editor,
+        },
+      },
+    ],
+  });
+});
+
 it('extracts the historical heading in meeting search and keeps the rule outside the items', async () => {
   const first = '○昭和二十二年法律第七十二號日本國\r\n　憲法施行の際現に效力を有する命令';
   const second = '○委員長の報告';

@@ -1,0 +1,96 @@
+/**
+ * @fileoverview Speech excerpts located through kana and old-form kanji spellings.
+ * @module tests/services/minutes/speech-body.test
+ */
+
+import { describe, expect, it } from 'vitest';
+import { toSpeechBody } from '@/services/minutes/speech-body.js';
+import { expectLinearCost } from '../../helpers/linear-time.js';
+
+const editor = 'japan-parliament-mcp-server';
+// A supplementary-plane character and a decomposed voiced kana make UTF-16, code point and folded offsets differ.
+const lead = `${'前'.repeat(600)}𠮷か\u3099`;
+
+function excerptAfterLead(keywords: string, printed: string) {
+  return toSpeechBody(`${lead}${printed}${'末'.repeat(480)}`, false, keywords);
+}
+
+function expectedAfterLead(printed: string) {
+  return {
+    kind: 'excerpt',
+    text: `${'前'.repeat(117)}𠮷か\u3099${printed}${'末'.repeat(360 - Array.from(printed).length)}`,
+    cut: true,
+    basis: 'match',
+    edited_by: editor,
+  };
+}
+
+it.each([
+  ['まいなんばー', 'マイナンバー'],
+  ['abc', 'ＡＢＣ'],
+  ['会経済国関号発続', '會經濟國關號發續'],
+])('keeps locating %s in %s at its source offset', (keywords, printed) => {
+  expect(excerptAfterLead(keywords, printed)).toEqual(expectedAfterLead(printed));
+});
+
+it.each([
+  ['あいうえおつやゆよわかけ', 'ァィゥェォッャュョヮヵヶ'],
+  ['ぁぃぅぇぉっゃゅょゎゕゖ', 'アイウエオツヤユヨワカケ'],
+  ['きやつち', 'ｷｬｯﾁ'],
+  ['戦争労働党実体対総権条庁学', '戰爭勞働黨實體對總權條廳學'],
+  ['亜湾弁弁弁餅', '亞灣辨瓣辯餠'],
+  ['飲顔冊舎舗没闘', '飮顏册舍舖沒鬪'],
+  ['戰爭', '戦争'],
+  ['戦争', '戰争'],
+])('locates %s in %s at its source offset', (keywords, printed) => {
+  expect(excerptAfterLead(keywords, printed)).toEqual(expectedAfterLead(printed));
+});
+
+it('locates a term after a long grapheme at its source offset', () => {
+  const grapheme = `a${'\u0301'.repeat(40)}`;
+  const source = `${'前'.repeat(600)}${grapheme}戰爭${'末'.repeat(480)}`;
+  expect(toSpeechBody(source, false, '戦争')).toEqual({
+    kind: 'excerpt',
+    text: `${'前'.repeat(79)}${grapheme}戰爭${'末'.repeat(358)}`,
+    cut: true,
+    basis: 'match',
+    edited_by: editor,
+  });
+});
+
+it('opens at the start when no term has a local match', () => {
+  expect(excerptAfterLead('無関係', '戰爭')).toEqual({
+    kind: 'excerpt',
+    text: '前'.repeat(480),
+    cut: true,
+    basis: 'opening',
+    edited_by: editor,
+  });
+});
+
+/** Each size stays under 4 CPU microseconds per code point; no shape has a local match. */
+describe('excerpt location cost', { timeout: 0 }, () => {
+  it.each([
+    [
+      'small kana and old forms against an overlapping keyword',
+      (n: number) => 'ぁ戰'.repeat(n / 2),
+      `${'あ戦'.repeat(100)}争`,
+    ],
+    ['one long grapheme', (n: number) => `a${'\u0301\u0323'.repeat(n / 2)}`, 'b'],
+    ['a long line ending in a break', (n: number) => `${'§1 x'.repeat(n / 4)}\ny`, 'z'],
+    ['breaks throughout', (n: number) => '  \r\n'.repeat(n / 4), 'z'],
+    [
+      'a long digit run against a near-limit keyword',
+      (n: number) => '7'.repeat(n),
+      `${'7'.repeat(1_899)}8`,
+    ],
+  ])('stays linear for %s from 5k to 320k code points', (_shape, build, keywords) => {
+    expectLinearCost((size) => {
+      const text = build(size);
+      expect(toSpeechBody(text, false, keywords)).toMatchObject({ basis: 'opening', cut: true });
+      return () => {
+        toSpeechBody(text, false, keywords);
+      };
+    }, 4);
+  });
+});

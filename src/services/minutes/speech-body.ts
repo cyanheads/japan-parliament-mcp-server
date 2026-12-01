@@ -6,16 +6,44 @@ const editor = 'japan-parliament-mcp-server';
 const excerptLength = 480;
 const precedingCodePoints = 120;
 const graphemes = new Intl.Segmenter('ja', { granularity: 'grapheme' });
-const modernKanji = new Map([
-  ['會', '会'],
-  ['經', '経'],
-  ['濟', '済'],
-  ['國', '国'],
-  ['關', '関'],
-  ['號', '号'],
-  ['發', '発'],
-  ['續', '続'],
-]);
+const maxWholeGraphemeUnits = 32;
+/** Small katakana, each followed by its full-size letter. Small hiragana are katakana by this step. */
+const smallKana = 'ァア ィイ ゥウ ェエ ォオ ッツ ャヤ ュユ ョヨ ヮワ ヵカ ヶケ';
+/**
+ * Old-form kanji, each followed by its modern form. All lines but the last are the いわゆる康熙字典体
+ * shown in parentheses in the 常用漢字表 (平成22年内閣告示第2号), in table order, except the 62
+ * compatibility ideographs that NFKC already maps to the modern form (such as U+FA42 for 既). The last
+ * line holds old forms the 常用漢字表 leaves out as not notably different that JIS X 0208, the kanji
+ * set of the NDL text, encodes separately; they are the 旧字 given in 新潮日本語漢字辞典.
+ */
+const oldFormKanji = `
+亞亜 惡悪 壓圧 圍囲 醫医 爲為 壹壱 隱隠 榮栄 營営 衞衛 驛駅 圓円 鹽塩 緣縁 艷艶
+應応 歐欧 毆殴 櫻桜 奧奥 橫横 溫温 穩穏 假仮 價価 畫画 會会 繪絵 壞壊 懷懐 槪概
+擴拡 殼殻 覺覚 學学 嶽岳 樂楽 渴渇 罐缶 卷巻 陷陥 勸勧 寬寛 關関 歡歓 觀観 氣気
+歸帰 龜亀 僞偽 戲戯 犧犠 舊旧 據拠 擧挙 虛虚 峽峡 挾挟 狹狭 鄕郷 曉暁 區区 驅駆
+勳勲 薰薫 徑径 莖茎 惠恵 揭掲 溪渓 經経 螢蛍 輕軽 繼継 鷄鶏 藝芸 擊撃 缺欠 硏研
+縣県 儉倹 劍剣 險険 圈圏 檢検 獻献 權権 顯顕 驗験 嚴厳 廣広 效効 恆恒 黃黄 鑛鉱
+號号 國国 黑黒 碎砕 濟済 齋斎 劑剤 雜雑 參参 棧桟 蠶蚕 慘惨 贊賛 殘残 絲糸 齒歯
+兒児 辭辞 濕湿 實実 寫写 釋釈 壽寿 收収 從従 澁渋 獸獣 縱縦 肅粛 處処 緖緒 敍叙
+將将 稱称 涉渉 燒焼 證証 奬奨 條条 狀状 乘乗 淨浄 剩剰 疊畳 繩縄 壤壌 孃嬢 讓譲
+釀醸 觸触 囑嘱 眞真 寢寝 愼慎 盡尽 圖図 粹粋 醉酔 穗穂 隨随 髓髄 樞枢 數数 瀨瀬
+聲声 齊斉 靜静 竊窃 攝摂 專専 淺浅 戰戦 踐践 錢銭 潛潜 纖繊 禪禅 雙双 壯壮 爭争
+莊荘 搜捜 插挿 巢巣 曾曽 瘦痩 裝装 總総 騷騒 增増 藏蔵 臟臓 卽即 屬属 續続 墮堕
+對対 體体 帶帯 滯滞 臺台 瀧滝 擇択 澤沢 擔担 單単 膽胆 團団 斷断 彈弾 遲遅 癡痴
+蟲虫 晝昼 鑄鋳 廳庁 徵徴 聽聴 敕勅 鎭鎮 遞逓 鐵鉄 點点 轉転 傳伝 燈灯 當当 黨党
+盜盗 稻稲 鬭闘 德徳 獨独 讀読 屆届 貳弐 惱悩 腦脳 霸覇 拜拝 廢廃 賣売 麥麦 發発
+髮髪 拔抜 晚晩 蠻蛮 祕秘 濱浜 甁瓶 拂払 佛仏 倂併 竝並 餠餅 邊辺 變変 辨弁 瓣弁
+辯弁 步歩 寶宝 豐豊 襃褒 飜翻 每毎 萬万 滿満 麵麺 默黙 彌弥 譯訳 藥薬 與与 豫予
+餘余 譽誉 搖揺 樣様 謠謡 來来 賴頼 亂乱 覽覧 龍竜 兩両 獵猟 綠緑 淚涙 壘塁 禮礼
+勵励 戾戻 靈霊 齡齢 曆暦 歷歴 戀恋 鍊錬 爐炉 勞労 郞郎 樓楼 錄録 灣湾
+飮飲 顏顔 册冊 舍舎 舖舗 沒没 鬪闘
+`;
+const characterFolds = new Map(
+  Array.from(
+    `${smallKana} ${oldFormKanji}`.matchAll(/(\S)(\S)/gu),
+    ([, from, to]) => [from, to] as const,
+  ),
+);
 
 /** Speech text as requested, excerpted, or reported unavailable. */
 export const SpeechBodySchema = z.discriminatedUnion('kind', [
@@ -58,7 +86,7 @@ function foldText(text: string): string {
     // Uppercase expansions handle forms such as sharp S and Greek iota subscript.
     if (character === 'ı') folded += character;
     else if (character === 'ẞ') folded += 'ss';
-    else folded += modernKanji.get(character) ?? character.toUpperCase().toLowerCase();
+    else folded += characterFolds.get(character) ?? character.toUpperCase().toLowerCase();
   }
   return folded;
 }
@@ -68,13 +96,17 @@ function locateMatch(text: string, keywords: string): number | undefined {
   let sourcePosition = 0;
   let foldedText = '';
   for (const { segment } of graphemes.segment(text)) {
-    const folded = foldText(segment);
-    // String.indexOf reports UTF-16 offsets. Each offset points to a source code point index.
-    for (let offset = 0; offset < folded.length; offset += 1) {
-      sourcePositions.push(sourcePosition);
+    // Folding a longer grapheme one code point at a time keeps the scan linear in the text length.
+    const parts = segment.length > maxWholeGraphemeUnits ? Array.from(segment) : [segment];
+    for (const part of parts) {
+      const folded = foldText(part);
+      // String.indexOf reports UTF-16 offsets. Each offset points to a source code point index.
+      for (let offset = 0; offset < folded.length; offset += 1) {
+        sourcePositions.push(sourcePosition);
+      }
+      foldedText += folded;
+      sourcePosition += Array.from(part).length;
     }
-    foldedText += folded;
-    sourcePosition += Array.from(segment).length;
   }
   for (const keyword of keywords.trim().split(/\s+/u)) {
     const folded = foldText(keyword);
