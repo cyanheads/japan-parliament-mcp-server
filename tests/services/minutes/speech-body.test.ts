@@ -68,6 +68,46 @@ it('opens at the start when no term has a local match', () => {
   });
 });
 
+it('prefers the first query keyword, then its first source occurrence', () => {
+  const source = `${'序'.repeat(500)}経済${lead}學校${'末'.repeat(480)}学校`;
+  expect(toSpeechBody(source, false, '無関係 学校 経済')).toEqual(expectedAfterLead('學校'));
+});
+
+it.each(['學\r\n　\r\n　校', '學　校', '学 \n校', 'Ａ\nＢ'])(
+  'keeps a boundary in %j',
+  (printed) => {
+    expect(excerptAfterLead(printed.startsWith('Ａ') ? 'ab' : '学校', printed)).toMatchObject({
+      basis: 'opening',
+      text: '前'.repeat(480),
+    });
+  },
+);
+
+it.each([
+  ['学校', '學\r\n　　　校'],
+  ['学校', '學\n\t校'],
+  ['学校', '學\n校'],
+  ['学𠮷校', '學\n𠮷校'],
+  ['がく', 'か\u3099\n　く'],
+  ['官庁', '官廰'],
+  ['官廰', '官庁'],
+])('locates %s across the printed form %j', (keywords, printed) => {
+  expect(excerptAfterLead(keywords, printed)).toEqual(expectedAfterLead(printed));
+});
+
+it('uses the first wrapped occurrence before a later unbroken one', () => {
+  const printed = '學\r\n　　　校';
+  const source = `${'序'.repeat(500)}経済${lead}${printed}${'末'.repeat(480)}学校`;
+  expect(toSpeechBody(source, false, '学校 経済')).toEqual(expectedAfterLead(printed));
+});
+
+it('counts earlier layout characters when locating a later term', () => {
+  const opening = '字\r\n　字'.repeat(110);
+  const printed = '官廰';
+  const source = `${opening}${lead}${printed}${'末'.repeat(480)}`;
+  expect(toSpeechBody(source, false, '官庁')).toEqual(expectedAfterLead(printed));
+});
+
 /** Each size stays under 4 CPU microseconds per code point; no shape has a local match. */
 describe('excerpt location cost', { timeout: 0 }, () => {
   it.each([
@@ -79,6 +119,13 @@ describe('excerpt location cost', { timeout: 0 }, () => {
     ['one long grapheme', (n: number) => `a${'\u0301\u0323'.repeat(n / 2)}`, 'b'],
     ['a long line ending in a break', (n: number) => `${'§1 x'.repeat(n / 4)}\ny`, 'z'],
     ['breaks throughout', (n: number) => '  \r\n'.repeat(n / 4), 'z'],
+    [
+      'a long Japanese line ending in a soft wrap',
+      (n: number) => `${'学'.repeat(n)}\n　校`,
+      '学校章',
+    ],
+    ['soft wraps throughout', (n: number) => '學\r\n　'.repeat(n / 4), '学校'],
+    ['a long indent ending in a blank line', (n: number) => `學\n${'　'.repeat(n)}\n校`, '学校'],
     [
       'a long digit run against a near-limit keyword',
       (n: number) => '7'.repeat(n),

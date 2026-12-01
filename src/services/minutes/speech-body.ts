@@ -38,9 +38,11 @@ const oldFormKanji = `
 勵励 戾戻 靈霊 齡齢 曆暦 歷歴 戀恋 鍊錬 爐炉 勞労 郞郎 樓楼 錄録 灣湾
 飮飲 顏顔 册冊 舍舎 舖舗 沒没 鬪闘
 `;
+/** The 東文研 異体字リスト groups 廰 with 廳 and 庁. 廰 occurs in the NDL minutes as 官廰. */
+const minutesVariants = '廰庁';
 const characterFolds = new Map(
   Array.from(
-    `${smallKana} ${oldFormKanji}`.matchAll(/(\S)(\S)/gu),
+    `${smallKana} ${oldFormKanji} ${minutesVariants}`.matchAll(/(\S)(\S)/gu),
     ([, from, to]) => [from, to] as const,
   ),
 );
@@ -93,9 +95,20 @@ function foldText(text: string): string {
 
 function locateMatch(text: string, keywords: string): number | undefined {
   const sourcePositions: number[] = [];
+  // Only bridge a single CRLF or LF followed by horizontal indentation between Japanese characters.
+  const softWraps = text.matchAll(
+    /(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー][\u3099\u309A\uFF9E\uFF9F]?)\r?\n[ \t\u3000]*(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー])/gu,
+  );
+  let wrap = softWraps.next().value;
   let sourcePosition = 0;
   let foldedText = '';
-  for (const { segment } of graphemes.segment(text)) {
+  for (const { segment, index } of graphemes.segment(text)) {
+    if (wrap && index >= wrap.index + wrap[0].length) wrap = softWraps.next().value;
+    if (wrap && index >= wrap.index) {
+      // The break and indentation are all BMP characters and still count in the source slice.
+      sourcePosition += segment.length;
+      continue;
+    }
     // Folding a longer grapheme one code point at a time keeps the scan linear in the text length.
     const parts = segment.length > maxWholeGraphemeUnits ? Array.from(segment) : [segment];
     for (const part of parts) {

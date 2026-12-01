@@ -189,6 +189,9 @@ it.each([
 it.each([
   { keywords: 'きやつち', printed: 'キャッチ' },
   { keywords: '闘争', printed: '鬪爭' },
+  { keywords: '学校', printed: '學\r\n　　　校' },
+  { keywords: '官庁', printed: '官廰' },
+  { keywords: '官廰', printed: '官庁' },
 ])('excerpts $printed for $keywords on both surfaces', async ({ keywords, printed }) => {
   const source = `${'前'.repeat(600)}𠮷${printed}${'末'.repeat(480)}`;
   fetch.mockResolvedValueOnce(
