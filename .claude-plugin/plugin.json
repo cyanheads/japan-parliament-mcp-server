@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "japan-parliament-mcp-server",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Search Japan's National Diet (Kokkai) speeches and sitting agendas since 1947, and read the original Japanese minutes via MCP. STDIO or Streamable HTTP.",
   "author": {
     "name": "cyanheads",

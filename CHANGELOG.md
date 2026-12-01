@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.3.1](changelog/0.3.x/0.3.1.md) — 2026-12-01
+
+Agenda extraction keeps printed schedule entries together, and speech excerpts locate terms split by a line wrap or printed with historical kanji.
+
 ## [0.3.0](changelog/0.3.x/0.3.0.md) — 2026-11-30 · ⚠️ Breaking
 
 Tools renamed from kokkai_* to jpparl_*, default page sizes lowered, 議事日程 agendas expanded, and small-kana and old-form kanji matches located in excerpts.
