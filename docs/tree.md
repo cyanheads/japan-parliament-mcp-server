@@ -1,6 +1,6 @@
 # japan-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-12-01 02:10:53
+Generated on: 2026-12-01 03:38:34
 
 ```text
 japan-parliament-mcp-server/
@@ -26,6 +26,7 @@ japan-parliament-mcp-server/
 ├── changelog/
 │   ├── 0.1.x/
 │   ├── 0.2.x/
+│   ├── 0.3.x/
 │   └── template.md
 ├── docs/
 │   └── design.md
