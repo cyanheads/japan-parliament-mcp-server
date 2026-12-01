@@ -1,0 +1,384 @@
+/**
+ * @fileoverview Agenda extraction across 本日の会議に付した案件 lists and 議事日程 blocks.
+ * @module tests/services/minutes/agenda.test
+ */
+import { describe, expect, it } from 'vitest';
+import { extractAgenda } from '@/services/minutes/agenda.js';
+import { expectLinearCost } from '../../helpers/linear-time.js';
+
+const editor = 'japan-parliament-mcp-server';
+const heavyRule = '　　　　━━━━━━━━━━━━━';
+const closingRule = '　　　　　─────・─────';
+
+function extracted(items: string[]) {
+  return { status: 'extracted', items, edited_by: editor };
+}
+const notListed = { status: 'not_listed', items: [], edited_by: null };
+
+describe('extractAgenda with a 議事日程 block', () => {
+  it('reads a standalone 議事日程 block, skipping its date and opening time and stopping at the rule', () => {
+    const items = [
+      '　第一　議長の選挙',
+      '　第二　副議長の選挙',
+      '　第三　会期の件',
+      '　第四　常任委員会の委員数の件',
+      '　第五　常任委員の選任',
+      '　第六　常任委員長の選挙',
+      '　第七　事務総長の選挙',
+    ];
+    const header = `昭和二十二年五月二十日（火曜日）\r\n　　　午前十時九分開議\r\n${heavyRule}\r\n　議事日程　第一号\r\n　　昭和二十二年五月二十日\r\n　　　午前十時開議\r\n${items.join('\r\n')}\r\n${heavyRule}\r\n　　　〔事務総長小林次郎君議長席に着く。〕`;
+    expect(extractAgenda(header)).toEqual(extracted(items));
+  });
+
+  it('places the 議事日程 entries after 以下 議事日程のとおり, keeping the prior entry and every line break', () => {
+    const motion =
+      '　一、育児休業、介護休業等育児又は家族介護を\r\n　　行う労働者の福祉に関する法律及び次世代育\r\n　　成支援対策推進法の一部を改正する法律案（\r\n　　趣旨説明）';
+    const pointer = '　以下　議事日程のとおり';
+    const scheduled = [
+      '　第一　特定電気通信役務提供者の損害賠償責任\r\n　　の制限及び発信者情報の開示に関する法律の\r\n　　一部を改正する法律案（内閣提出、衆議院送\r\n　　付）',
+      '　第二　雇用保険法等の一部を改正する法律案（\r\n　　内閣提出、衆議院送付）',
+      '　第三　防衛省設置法等の一部を改正する法律案\r\n　　（内閣提出、衆議院送付）',
+      '　第四　重要経済安保情報の保護及び活用に関す\r\n　　る法律案（内閣提出、衆議院送付）',
+      '　第五　経済施策を一体的に講ずることによる安\r\n　　全保障の確保の推進に関する法律の一部を改\r\n　　正する法律案（内閣提出、衆議院送付）',
+    ];
+    const header = `令和六年五月十日（金曜日）\r\n　　　午前十時一分開議\r\n${heavyRule}\r\n○議事日程　第十七号\r\n　　令和六年五月十日\r\n　　　午前十時開議\r\n${scheduled.join('\r\n')}\r\n${heavyRule}\r\n○本日の会議に付した案件\r\n${motion}\r\n${pointer}\r\n${closingRule}\r\n`;
+    expect(extractAgenda(header)).toEqual(extracted([motion, pointer, ...scheduled]));
+  });
+
+  it('expands 議事日程のとおり when it is the only listed entry', () => {
+    const pointer = '　議事日程のとおり';
+    const scheduled = [
+      '　第一　国務大臣の報告に関する件（令和六年度政策評価等の実施状況及びこれらの結果の政策への反映状況に関する報告について）',
+      '　第二　ギャンブル等依存症対策基本法の一部を改正する法律案（衆議院提出）',
+      '　第三　社会保険労務士法の一部を改正する法律案（衆議院提出）',
+    ];
+    const header = `令和七年六月十八日（水曜日）\r\n　　　午前十時一分開議\r\n${heavyRule}\r\n○議事日程　第二十九号\r\n　　令和七年六月十八日\r\n　　　午前十時開議\r\n${scheduled.join('\r\n')}\r\n${heavyRule}\r\n○本日の会議に付した案件\r\n${pointer}\r\n${closingRule}`;
+    expect(extractAgenda(header)).toEqual(extracted([pointer, ...scheduled]));
+  });
+
+  const first = '　第一　スポーツ基本法の一部を改正する法律案（衆議院提出）';
+  const second = '　第二　信託業法の一部を改正する法律案（内閣提出、衆議院送付）';
+  const third = '　第三　手話に関する施策の推進に関する法律案（内閣委員長提出）';
+  it.each([
+    {
+      name: 'a より…まで range followed by a listed entry',
+      references: ['　一、日程第一より第三まで', '　一、外交・安全保障に関する調査の報告'],
+      expected: [
+        '　一、日程第一より第三まで',
+        first,
+        second,
+        third,
+        '　一、外交・安全保障に関する調査の報告',
+      ],
+    },
+    {
+      name: 'a 及び list after an unrelated entry, leaving the unreferenced entry out',
+      references: ['　一、請暇の件', '　一、日程第一及び第二'],
+      expected: ['　一、請暇の件', '　一、日程第一及び第二', first, second],
+    },
+    {
+      name: 'a bare single reference followed by 以下 議事日程のとおり, without repeating an entry',
+      references: ['　一、日程第二', '　以下議事日程のとおり'],
+      expected: ['　一、日程第二', second, '　以下議事日程のとおり', first, third],
+    },
+    {
+      name: 'a より日程…まで range',
+      references: ['　一、国家公務員等の任命に関する件', '　一、日程第二より日程第三まで'],
+      expected: [
+        '　一、国家公務員等の任命に関する件',
+        '　一、日程第二より日程第三まで',
+        second,
+        third,
+      ],
+    },
+    {
+      name: 'a から…まで range',
+      references: ['　一、日程第一から第三まで'],
+      expected: ['　一、日程第一から第三まで', first, second, third],
+    },
+    {
+      name: 'a 並びに list',
+      references: ['　一、日程第一並びに第三'],
+      expected: ['　一、日程第一並びに第三', first, third],
+    },
+    {
+      name: 'an entry naming 日程第一 with its title before 以下 議事日程のとおり, without repeating it',
+      references: [
+        '　一、日程第一　スポーツ基本法の一部を改正する法律案',
+        '　以下　議事日程のとおり',
+      ],
+      expected: [
+        '　一、日程第一　スポーツ基本法の一部を改正する法律案',
+        '　以下　議事日程のとおり',
+        second,
+        third,
+      ],
+    },
+  ])('resolves $name', ({ references, expected }) => {
+    const header = `○議事日程　第二十八号\r\n　　令和七年六月十三日\r\n　　　午前十時開議\r\n${first}\r\n${second}\r\n${third}\r\n　　　　　━━━━━━━━━━━━━\r\n○本日の会議に付した案件\r\n${references.join('\r\n')}\r\n${closingRule}`;
+    expect(extractAgenda(header)).toEqual(extracted(expected));
+  });
+
+  it('matches positional and traditional numerals across a 乃至 range, keeping a misread number inside it', () => {
+    const tenth = '　第一〇　天然ガス及び石油資源開\r\n　　発に関する請願';
+    const misread =
+      '　節一一　産炭地域振興に伴う関係\r\n　　法律等整備に関する請願（二\r\n　　件）';
+    const twelfth = '　第一二　石炭政策転換促進に関す\r\n　　る請願';
+    const pointer = '　一、日程第十乃至第十二の請願';
+    const header = `　議事日程　第二十一号\r\n　　昭和三十七年五月七日\r\n　　　午前十時開議\r\n　第九　石炭対策に関する請願\r\n${tenth}\r\n${misread}\r\n${twelfth}\r\n　第一三　鉱業政策確立に関する請\r\n　　願\r\n${heavyRule}\r\n○本日の会議に付した案件\r\n${pointer}\r\n${heavyRule}`;
+    expect(extractAgenda(header)).toEqual(extracted([pointer, tenth, misread, twelfth]));
+  });
+
+  it('skips rules and a 本会議 time line before the first entry and reads spaced 第 numbers', () => {
+    const scheduled = [
+      '　第　一　道路運送法等の一部を改正する法律案\r\n　　　　　（内閣提出）',
+      '　第十一　公共企業体等労働関係法第十六条第二\r\n　　　　　項の規定に基づき、国会の議決を求め\r\n　　　　　るの件（国鉄千葉動力車労働組合関係\r\n　　　　　）',
+    ];
+    const header = `平成三年二月二十二日（金曜日）\r\n　　　午前十時二分開議\r\n${heavyRule}\r\n○議事日程　第十号\r\n　　　　―――――――――――――\r\n　　平成三年二月二十二日\r\n　　　午前十時　本会議\r\n　　　　―――――――――――――\r\n${scheduled.join('\r\n')}\r\n${heavyRule}`;
+    expect(extractAgenda(header)).toEqual(extracted(scheduled));
+  });
+
+  it('continues past a rule into a 請願 section and keeps the rule out of every entry', () => {
+    const bills = [
+      '　第一　議員倉石忠雄君懲罰事犯の件',
+      '　第二　民法の一部を改正する法律案（内閣提出、参議院回付）',
+    ];
+    const petitions = [
+      '　　請　願',
+      '　第一　在外同胞引揚促進の請願外二十件（岡村利右衞門君外一名紹介）（第九五一号）',
+      '　第九　ソ連領からの引揚促進に関する請願（並木芳雄君紹介）（第一二四四号）',
+      '第一〇　元青島居留民の立替金を返還その他に関する請願（原侑君紹介）（第六三三号）',
+    ];
+    const lightRule = '　　　　―――――――――――――';
+    const header = `昭和二十二年十二月九日（火曜日）\r\n　　　　午後六時十三分開議\r\n${lightRule}\r\n　議事日程　第七十四号\r\n　　昭和二十二年十二月九日（火曜日）\r\n　　　　午前十一時開議\r\n${bills.join('\r\n')}\r\n${lightRule}\r\n${petitions.join('\r\n')}\r\n${lightRule}\r\n　　　　〔議長の発言〕`;
+    expect(extractAgenda(header)).toEqual(extracted([...bills, ...petitions]));
+  });
+
+  it('starts at a 第 number printed without a following space', () => {
+    const items = [
+      '　第一地方公務員等の昭和二十七年年末給与改\r\n　　定に関する決議案（委員会審査省略要求事件）',
+      '　第二医師会、歯科医師会及び日本医療団の解散等に関する法律案（内閣提出）',
+    ];
+    const header = `昭和二十八年二月十二日（木曜日）\r\n　議事日程　第二十七号\r\n　　　　午後一時開議\r\n${items.join('\r\n')}\r\n　　　　—————————————`;
+    expect(extractAgenda(header)).toEqual(extracted(items));
+  });
+
+  it('stops at a rule followed by debate arrangements rather than agenda entries', () => {
+    const item = '　第一　國務大臣の演説に関する件';
+    const header = `　議事日程　第四十九号\r\n　　昭和二十二年十一月十三日\r\n　　　午前十時開議\r\n${item}\r\n　　　　—————————————\r\n一、所見開陳の範囲\r\n　　道義の高揚\r\n二、発言者の数及び発言時間\r\n　　　　—————————————`;
+    expect(extractAgenda(header)).toEqual(extracted([item]));
+  });
+
+  it('ends a 議事日程 block at a following 本日 heading without a rule', () => {
+    const scheduled = ['　第一　有畜農家創設特別措置法案（寺島隆太郎君外二十四名提出）'];
+    const header = `　議事日程　第三十九号\r\n　　　　午後一時開議\r\n${scheduled[0]}\r\n○本日の会議に付した案件\r\n　議事日程のとおり\r\n　　　　午後一時九分開議`;
+    expect(extractAgenda(header)).toEqual(extracted(['　議事日程のとおり', ...scheduled]));
+  });
+
+  it('uses the ● 本日 list, not the 議事日程, when the sitting took up other business', () => {
+    const motion = '　吉田内閣不信任決議案（北村徳太郎君外十五名提出）';
+    const header = `昭和二十八年三月十四日（土曜日）\r\n　議事日程　第四十号\r\n　　　　午後一時開議\r\n　第一　有畜農家創設特別措置法案（寺島隆太郎君外二十四名提出）\r\n　　　　—————————————\r\n●本日の会議に付した事件\r\n${motion}\r\n　　　　午後六時二十六分開議`;
+    expect(extractAgenda(header)).toEqual(extracted([motion]));
+  });
+
+  it('skips a bracketed note before the first entry', () => {
+    const item = '　第一　会期の件';
+    const header = `○議事日程　第一号\r\n　　令和七年八月一日\r\n　〔本日の会議は午後一時から〕\r\n${item}\r\n${heavyRule}`;
+    expect(extractAgenda(header)).toEqual(extracted([item]));
+  });
+
+  const lightRule = '　　　　—————————————';
+  const closed = '　　　　〔会議を開くに至らなかった〕';
+  it.each([
+    { name: 'a 陳情 heading', heading: '　　陳　情' },
+    { name: 'a 請願日程 heading', heading: '　　　　請願日程' },
+  ])('continues past a rule into $name', ({ heading }) => {
+    const bill = '　第一　船舶職員法の一部を改正する法律案（内閣提出）';
+    const petition = '　第一　港湾整備に関する陳情書（第二号）';
+    const header = `　議事日程　第五十六号\r\n　　　午後二時開議\r\n${bill}\r\n${lightRule}\r\n${heading}\r\n${petition}\r\n${lightRule}\r\n${closed}`;
+    expect(extractAgenda(header)).toEqual(extracted([bill, heading, petition]));
+  });
+
+  it('keeps a dotted line out of every entry and reads the section after it', () => {
+    const bills = [
+      '　第五　地方公務員法の一部を改正する法律案\r\n　　（内閣提出）',
+      '　第六　公職選挙法の一部を改正する法律案（内\r\n　　閣提出）',
+    ];
+    const address =
+      '　　一　国務大臣の演説（観光基本法に基づく昭\r\n　　　和四十三年度年次報告及び昭和四十四年度\r\n　　　観光政策について）';
+    const header = `昭和四十四年六月十日（火曜日）\r\n${lightRule}\r\n　議事日程　第三十七号\r\n　　昭和四十四年六月十日\r\n　　　午後二時開議\r\n${bills.join('\r\n')}\r\n　　　　…………………………………\r\n${address}\r\n${lightRule}\r\n${closed}`;
+    expect(extractAgenda(header)).toEqual(extracted([...bills, address]));
+  });
+
+  const petitions = [
+    '　　　　請願日程',
+    '　（運輸委員会）',
+    '　　　一　私鉄、バス等公共交通機関対策の確立\r\n　　　　　に関する請願（赤松勇君紹介）（第三\r\n　　　　　一七号）',
+    '　　　二　同（板川正吾君紹介）（第三一八号）',
+    '　　一〇　同（嶋崎譲君紹介）（第三二六号）',
+  ];
+  it('reads a 請願日程 section after a dotted line', () => {
+    const bill = '　第一　船舶職員法の一部を改正する法律案（内\r\n　　　　閣提出）';
+    const header = `　議事日程　第五十六号\r\n　　昭和四十八年九月二十六日\r\n　　　午後二時開議\r\n${bill}\r\n　　　　…………………………………\r\n${petitions.join('\r\n')}\r\n${lightRule}\r\n${closed}`;
+    expect(extractAgenda(header)).toEqual(extracted([bill, ...petitions]));
+  });
+
+  it('reads a 議事日程 that opens with its 請願日程 heading', () => {
+    const header = `　議事日程　第五十五号\r\n　　昭和四十八年九月二十五日\r\n　　　午後二時開議\r\n${petitions.join('\r\n')}\r\n${lightRule}\r\n${closed}`;
+    expect(extractAgenda(header)).toEqual(extracted(petitions));
+  });
+
+  it('ends a 議事日程 block at an opening line', () => {
+    const item = '　第一　有畜農家創設特別措置法案（寺島隆太郎君外二十四名提出）';
+    const header = `　議事日程　第三十九号\r\n　　　　午後一時開議\r\n${item}\r\n　　　　午後一時九分開議\r\n○議長（堤康次郎君）　これより会議を開きます。`;
+    expect(extractAgenda(header)).toEqual(extracted([item]));
+  });
+
+  it('ends the 本日 list at a 議事日程 heading', () => {
+    const listed = '　一、会期の件';
+    const header = `○本日の会議に付した案件\r\n${listed}\r\n○議事日程　第二号\r\n　　　午前十時開議\r\n　第一　会期の件\r\n${heavyRule}`;
+    expect(extractAgenda(header)).toEqual(extracted([listed]));
+  });
+
+  it('stops a range where the 議事日程 numbering restarts', () => {
+    const bills = ['　第一　甲法律案（内閣提出）', '　第二　乙法律案（内閣提出）'];
+    const restarted = [
+      '　　請　願',
+      '　第一　丙に関する請願',
+      '　第二　丁に関する請願',
+      '　第三　戊に関する請願',
+    ];
+    const pointer = '　一、日程第一より第三まで';
+    const header = `○議事日程　第九号\r\n　　　午前十時開議\r\n${bills.join('\r\n')}\r\n${lightRule}\r\n${restarted.join('\r\n')}\r\n${heavyRule}\r\n○本日の会議に付した案件\r\n${pointer}\r\n${closingRule}`;
+    expect(extractAgenda(header)).toEqual(extracted([pointer, ...bills]));
+  });
+
+  it.each([
+    {
+      name: 'a cross-reference with no 議事日程 block',
+      header: `○本日の会議に付した案件\r\n　議事日程のとおり\r\n${closingRule}`,
+    },
+    {
+      name: 'a cross-reference to numbers the block does not print',
+      header: `○議事日程　第一号\r\n　　午前十時開議\r\n　第一　会期の件\r\n${heavyRule}\r\n○本日の会議に付した案件\r\n　一、日程第八\r\n${closingRule}`,
+    },
+    {
+      name: 'a 議事日程 block without entries',
+      header: `　議事日程　第六十五号\r\n　　昭和四十一年六月十七日\r\n　　　午後二時開議\r\n　　　　—————————————\r\n　　〔会議を開くに至らなかった〕`,
+    },
+    {
+      name: 'a 議事日程 block whose first line after the heading is neither a preamble line nor an entry',
+      header: `　議事日程　第四十九号\r\n　　昭和二十二年十一月十三日\r\n　　　午前十時開議\r\n　　國務大臣の演説に関する件\r\n　　　　—————————————\r\n一、所見開陳の範囲\r\n二、発言者の数及び発言時間`,
+    },
+    {
+      name: 'a 議事日程 heading mentioned inside a longer line',
+      header: `報告　議事日程　第一号\r\n　第一　会期の件\r\n${heavyRule}`,
+    },
+  ])('reports not_listed for $name', ({ header }) => {
+    expect(extractAgenda(header)).toEqual(notListed);
+  });
+});
+
+describe('extractAgenda without 議事日程 expansion', () => {
+  it('keeps a full 本日 list and ignores the 議事日程 block it repeats', () => {
+    const listed = [
+      '　日程第一　日本放送協会令和二年度財産目録、貸借対照表、損益計算書、資本等変動計算書及びキャッシュ・フロー計算書',
+      '　日程第二　高次脳機能障害者支援法案（厚生労働委員長提出）',
+      '　片山財務大臣の財政についての演説及びこれに対する質疑',
+    ];
+    const header = `令和七年十二月八日（月曜日）\r\n　　　　―――――――――――――\r\n　議事日程　第七号\r\n　　令和七年十二月八日\r\n　　　　午後一時開議\r\n　第一　日本放送協会令和二年度財産目録、貸借対照表、損益計算書、資本等変動計算書及びキャッシュ・フロー計算書\r\n　第二　高次脳機能障害者支援法案（厚生労働委員長提出）\r\n　　　　…………………………………\r\n　　一　国務大臣の演説\r\n　　　　―――――――――――――\r\n○本日の会議に付した案件\r\n${listed.join('\r\n')}\r\n　　　　午後一時二分開議`;
+    expect(extractAgenda(header)).toEqual(extracted(listed));
+  });
+
+  it('keeps an entry that names a 日程 number with its title as one entry', () => {
+    const listed = [
+      '　一、日程第一　公職選挙法等の一部\r\n　　を改正する法律案',
+      '　一、日程第三乃至第三十六の請願外一件\r\n　　の請願',
+    ];
+    const header = `　議事日程　第二十一号\r\n　　昭和三十七年五月七日\r\n　　　午前十時開議\r\n　第一　公職選挙法等の一部を改正\r\n　　する法律案（内閣提出、衆議院\r\n　　送付）\r\n${heavyRule}\r\n○本日の会議に付した案件\r\n${listed.join('\r\n')}\r\n${heavyRule}`;
+    expect(extractAgenda(header)).toEqual(extracted(listed));
+  });
+
+  it('keeps an unresolved cross-reference beside a listed entry', () => {
+    const listed = ['　一、議員辞職の件', '　以下　議事日程のとおり'];
+    const header = `○本日の会議に付した案件\r\n${listed.join('\r\n')}\r\n${closingRule}`;
+    expect(extractAgenda(header)).toEqual(extracted(listed));
+  });
+
+  it.each([
+    [null, 'header_unavailable'],
+    ['', 'header_unavailable'],
+    ['○出席委員', 'not_listed'],
+  ] as const)('reports %j as %s', (header, status) => {
+    expect(extractAgenda(header)).toEqual({ status, items: [], edited_by: null });
+  });
+});
+
+/** `unit` repeated to about `size` characters, with the repeat count. */
+function repeated(unit: string, size: number) {
+  const count = Math.max(1, Math.floor(size / unit.length));
+  return { text: unit.repeat(count), count };
+}
+
+/**
+ * Each size stays under 1 CPU microsecond per character. Every line stays short, below the length
+ * where Bun's regex engine drops to a slower mode, except the long line that fails each pattern at
+ * its first characters.
+ */
+describe('agenda extraction cost', { timeout: 0 }, () => {
+  it.each([
+    {
+      shape: 'rules each followed by a 請願 heading',
+      build: (size: number) => {
+        const { text, count } = repeated('──\n請願\n', size);
+        return { header: `　議事日程　第一号\n　第一　件\n${text}`, items: count + 1 };
+      },
+    },
+    {
+      shape: 'breaks throughout, with blank lines between rules and 請願 headings',
+      build: (size: number) => {
+        const { text, count } = repeated('──\r\n  \r\n請願\r\n', size);
+        return { header: `　議事日程　第一号\r\n　第一　件\r\n${text}`, items: count + 1 };
+      },
+    },
+    {
+      shape: 'repeated 議事日程のとおり lines after as many entries',
+      build: (size: number) => {
+        const scheduled = repeated('　第一　件\n', size / 2);
+        const pointers = repeated('　議事日程のとおり\n', size / 2);
+        return {
+          header: `　議事日程　第一号\n${scheduled.text}──\n○本日の会議に付した案件\n${pointers.text}──`,
+          items: pointers.count + scheduled.count,
+        };
+      },
+    },
+    {
+      shape: 'repeated references to a printed and an unprinted number',
+      build: (size: number) => {
+        const scheduled = repeated('　第一　件\n', size / 2);
+        const references = repeated('　一、日程第一及び第二\n', size / 2);
+        return {
+          header: `　議事日程　第一号\n${scheduled.text}──\n○本日の会議に付した案件\n${references.text}──`,
+          items: references.count + 1,
+        };
+      },
+    },
+    {
+      shape: 'one long line ending in a break',
+      build: (size: number) => ({
+        header: `○本日の会議に付した案件\n　一、${'§1 x'.repeat(size / 4)}\ny`,
+        items: 2,
+      }),
+    },
+  ])('stays linear for $shape from 5k to 320k characters', ({ build }) => {
+    expectLinearCost((size) => {
+      const { header, items } = build(size);
+      const agenda = extractAgenda(header);
+      expect(agenda.status).toBe('extracted');
+      expect(agenda.items).toHaveLength(items);
+      return () => {
+        extractAgenda(header);
+      };
+    }, 1);
+  });
+});

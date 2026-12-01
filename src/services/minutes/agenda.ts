@@ -3,12 +3,60 @@
 import { z } from '@cyanheads/mcp-ts-core';
 
 const editor = 'japan-parliament-mcp-server';
-const heading = /^(?:○\s*)?本日の[会會]議に付した(?:案件|事件)\s*[:：]?$/u;
+const numeral = '〇零一二三四五六七八九十百千壱弐参拾0-9０-９';
+const heading = /^(?:[○●]\s*)?本日の[会會]議に付した(?:案件|事件)\s*[:：]?$/u;
+const scheduleHeading = new RegExp(`^(?:[○●]\\s*)?議事日程\\s*第[${numeral}]+[号號]$`, 'u');
 const rule = /^(?:[◇・\s]*[‐‑‒–—―−ーｰ─━═－-]){2,}[◇・\s]*$/u;
 const opening =
   /^(?:○\s*)?(?:午前|午後)\s*[〇零一二三四五六七八九十壱弐参拾0-9０-９]+\s*[時时](?:[〇零一二三四五六七八九十壱弐参拾0-9０-９\s]+分|\s*半)?\s*開[議会會]$/u;
 const explicitEntry =
   /^(?:○|日程\s*第|第[〇零一二三四五六七八九十百千万壱弐参拾0-9０-９]+[号號]|(?:第\s*)?[〇零一二三四五六七八九十百千万壱弐参拾0-9０-９]+(?:[、．.)）]|\s{1,}))/u;
+// Lines a 議事日程 prints before its first entry: its date, scheduled time, and bracketed notes.
+const scheduleDate = /^(?:明治|大正|昭和|平成|令和)[^年]*年[^日]*日(?:（.曜日）)?$/u;
+const scheduleTime = /^(?:午前|午後|正午)[^開本]*(?:開[議会會]|本会議)$/u;
+const note = /^〔[^〕]*〕$/u;
+// A 議事日程 that continues past a rule does so under a category heading, which may also open it.
+const category = /^(?:請\s*願|陳\s*情)(?:日\s*程)?$/u;
+// A dotted line separates sections inside a 議事日程 without ending it.
+const dotted = /^[…‥]{2,}$/u;
+const scheduleNumber = new RegExp(`^第\\s*([${numeral}]+)`, 'u');
+// An agenda entry that names one 日程 number before its title stands for that 議事日程 entry.
+const namedSchedule = new RegExp(`^(?:[一１1][、，,．.]\\s*)?日程\\s*第\\s*([${numeral}]+)`, 'u');
+// Cross-references are matched on the whole entry with whitespace removed.
+const wholeSchedule = /^(?:[一１1][、，,．.])?(?:以下)?議事日程のとおり$/u;
+const scheduleReference = new RegExp(
+  `^(?:[一１1][、，,．.])?日程((?:(?:より|から|乃至|及び|並びに|[、，])?(?:日程)?第[${numeral}]+)+)(?:まで)?(?:の請願)?$`,
+  'u',
+);
+const referenceTerm = new RegExp(
+  `(より|から|乃至|及び|並びに|[、，])?(?:日程)?第([${numeral}]+)`,
+  'gu',
+);
+const numeralValues = new Map([
+  ['〇', 0],
+  ['零', 0],
+  ['一', 1],
+  ['壱', 1],
+  ['二', 2],
+  ['弐', 2],
+  ['三', 3],
+  ['参', 3],
+  ['四', 4],
+  ['五', 5],
+  ['六', 6],
+  ['七', 7],
+  ['八', 8],
+  ['九', 9],
+  ['十', 10],
+  ['拾', 10],
+  ['百', 100],
+  ['千', 1000],
+]);
+
+type Line = { start: number; end: number; indentation: number; trimmed: string };
+type Entry = { start: number; end: number; number: number | undefined };
+type Range = { from: number; to: number };
+type Reference = 'all' | Range[];
 
 /** Extraction status, source item text, and the editor when items were extracted. */
 export const AgendaSchema = z.object({
@@ -19,55 +67,258 @@ export const AgendaSchema = z.object({
     ),
   items: z
     .array(z.string())
-    .describe('Source agenda entries in printed order, including continuation lines.'),
+    .describe(
+      'Source agenda entries in printed order, including continuation lines. 議事日程 entries that a 本日の会議に付した案件 line refers to follow that line.',
+    ),
   edited_by: z
     .literal(editor)
     .nullable()
     .describe('Server that extracted the agenda, or null when no items were extracted.'),
 });
 
-/** Read the printed agenda from the order-zero record, with no title reconstruction. */
+/**
+ * Read the printed agenda from the order-zero record, with no title reconstruction. The
+ * 本日の会議に付した案件 list is the agenda when present; the 議事日程 block fills in the entries
+ * its cross-references (議事日程のとおり, 日程第一より第七まで) point to, and stands alone when the
+ * header prints no such list.
+ */
 export function extractAgenda(text: string | null | undefined): z.infer<typeof AgendaSchema> {
   if (text == null || text === '') {
     return { status: 'header_unavailable', items: [], edited_by: null };
   }
 
-  const rows: { start: number; end: number; indentation: number; trimmed: string }[] = [];
-  let inAgenda = false;
-  for (const line of text.matchAll(/[^\r\n]+/gu)) {
-    const trimmed = line[0].trim();
-    if (!inAgenda) {
-      inAgenda = heading.test(trimmed);
+  const lines: Line[] = Array.from(text.matchAll(/[^\r\n]+/gu), (line) => ({
+    start: line.index,
+    end: line.index + line[0].length,
+    indentation: line[0].length - line[0].trimStart().length,
+    trimmed: line[0].trim(),
+  }));
+  const scheduled = readSchedule(lines).flatMap(segment);
+  const listed = readListed(lines);
+
+  let entries: Entry[];
+  if (listed === undefined) {
+    entries = scheduled;
+  } else {
+    entries = [];
+    const select = selector(scheduled);
+    const emitted = new Set<Entry>();
+    // Ranges already expanded, keyed `from-to`: their entries are all emitted.
+    const expanded = new Set<string>();
+    let everything = false;
+    let concrete = false;
+    const emit = (items: Entry[]) => {
+      if (items.length > 0) concrete = true;
+      for (const item of items) {
+        if (emitted.has(item)) continue;
+        emitted.add(item);
+        entries.push(item);
+      }
+    };
+    for (const entry of segment(listed)) {
+      entries.push(entry);
+      const item = text.slice(entry.start, entry.end);
+      const reference = scheduleReferenceOf(item);
+      if (!reference) {
+        concrete = true;
+        // 議事日程のとおり then skips the entry this one already names with its title.
+        const named = namedSchedule.exec(item.trim())?.[1];
+        if (named !== undefined) {
+          const value = numberOf(named);
+          for (const picked of select({ from: value, to: value })) emitted.add(picked);
+        }
+        continue;
+      }
+      // After a 議事日程のとおり expansion, every scheduled entry is already emitted.
+      if (everything) continue;
+      if (reference === 'all') {
+        everything = true;
+        emit(scheduled);
+        continue;
+      }
+      for (const range of reference) {
+        const key = `${range.from}-${range.to}`;
+        if (expanded.has(key)) continue;
+        expanded.add(key);
+        emit(select(range));
+      }
+    }
+    // A list made only of unresolved cross-references names no agenda entry.
+    if (!concrete) entries = [];
+  }
+  if (entries.length === 0) return { status: 'not_listed', items: [], edited_by: null };
+  // Slicing the source preserves every line ending and blank line inside an item.
+  return {
+    status: 'extracted',
+    items: entries.map((entry) => text.slice(entry.start, entry.end)),
+    edited_by: editor,
+  };
+}
+
+/** Lines under the first 本日の会議に付した案件 heading, or undefined when the header has none. */
+function readListed(lines: Line[]): Line[] | undefined {
+  const index = lines.findIndex((line) => heading.test(line.trimmed));
+  if (index === -1) return;
+  const rows: Line[] = [];
+  for (const line of lines.slice(index + 1)) {
+    const { trimmed } = line;
+    if (rule.test(trimmed) || opening.test(trimmed) || scheduleHeading.test(trimmed)) break;
+    if (trimmed !== '') rows.push(line);
+  }
+  return rows;
+}
+
+/**
+ * Entry lines of the first 議事日程 block, split into runs at dotted lines and at the rules that a
+ * category heading follows. The date, scheduled time, rules, and notes before the first entry are
+ * skipped; any other line there that is not an entry or a category heading ends the block, so an
+ * entry-less block never reads into unrelated text.
+ */
+function readSchedule(lines: Line[]): Line[][] {
+  const index = lines.findIndex((line) => scheduleHeading.test(line.trimmed));
+  if (index === -1) return [];
+  const block = lines.slice(index + 1);
+  const runs: Line[][] = [];
+  let run: Line[] = [];
+  for (const [offset, line] of block.entries()) {
+    const { trimmed } = line;
+    if (heading.test(trimmed) || scheduleHeading.test(trimmed)) break;
+    if (trimmed === '') continue;
+    if (runs.length === 0 && run.length === 0) {
+      if ([explicitEntry, scheduleNumber, category].some((shape) => shape.test(trimmed))) {
+        run.push(line);
+      } else if (
+        ![rule, dotted, scheduleDate, scheduleTime, note].some((shape) => shape.test(trimmed))
+      ) {
+        break;
+      }
       continue;
     }
-    if (rule.test(trimmed) || opening.test(trimmed)) break;
-    if (trimmed === '') continue;
-    rows.push({
-      start: line.index,
-      end: line.index + line[0].length,
-      indentation: line[0].length - line[0].trimStart().length,
-      trimmed,
-    });
+    if (opening.test(trimmed)) break;
+    if (rule.test(trimmed)) {
+      // Scanning forward from the rule keeps the lookahead within the blank lines it skips.
+      let next = offset + 1;
+      while (block[next]?.trimmed === '') next += 1;
+      if (!category.test(block[next]?.trimmed ?? '')) break;
+      runs.push(run);
+      run = [];
+      continue;
+    }
+    if (dotted.test(trimmed)) {
+      runs.push(run);
+      run = [];
+      continue;
+    }
+    run.push(line);
   }
-  if (rows.length === 0) return { status: 'not_listed', items: [], edited_by: null };
+  runs.push(run);
+  return runs.filter((entries) => entries.length > 0);
+}
 
+/** Split agenda lines into entries: a marked or base-indent line starts one, deeper lines continue it. */
+function segment(rows: Line[]): Entry[] {
   const baseIndentation = rows.reduce(
     (least, row) => Math.min(least, row.indentation),
     Number.POSITIVE_INFINITY,
   );
-  const items: string[] = [];
-  let start: number | undefined;
-  let end = 0;
+  const entries: Entry[] = [];
   for (const row of rows) {
-    if (start === undefined) {
-      start = row.start;
-    } else if (row.indentation === baseIndentation || explicitEntry.test(row.trimmed)) {
-      items.push(text.slice(start, end));
-      start = row.start;
+    const current = entries.at(-1);
+    if (current && row.indentation !== baseIndentation && !explicitEntry.test(row.trimmed)) {
+      current.end = row.end;
+      continue;
     }
-    // Slicing the source preserves every line ending and blank line inside the item.
-    end = row.end;
+    const number = scheduleNumber.exec(row.trimmed)?.[1];
+    entries.push({
+      start: row.start,
+      end: row.end,
+      number: number === undefined ? undefined : numberOf(number),
+    });
   }
-  if (start !== undefined) items.push(text.slice(start, end));
-  return { status: 'extracted', items, edited_by: editor };
+  return entries;
+}
+
+/** The 議事日程 entries an agenda line refers to, or undefined when it is not a bare cross-reference. */
+function scheduleReferenceOf(item: string): Reference | undefined {
+  const compact = item.replace(/\s+/gu, '');
+  if (wholeSchedule.test(compact)) return 'all';
+  const terms = scheduleReference.exec(compact)?.[1];
+  if (terms === undefined) return;
+  const ranges: { from: number; to: number }[] = [];
+  for (const [, joiner, numeralText] of terms.matchAll(referenceTerm)) {
+    const value = numberOf(numeralText as string);
+    const last = ranges.at(-1);
+    if (last && (joiner === 'より' || joiner === 'から' || joiner === '乃至')) last.to = value;
+    else ranges.push({ from: value, to: value });
+  }
+  return ranges;
+}
+
+/**
+ * Selects the entries a range refers to, in printed order. A range runs from its first numbered
+ * entry to the entry carrying its last number, keeping unnumbered entries between them, such as a
+ * misread 第, and stopping where numbering leaves the range or restarts.
+ */
+function selector(scheduled: Entry[]): (range: Range) => Entry[] {
+  // The first printed position of each number, sorted by number: a range finds its start by binary
+  // search, then takes the earliest position among the numbers it covers.
+  const firsts = new Map<number, number>();
+  for (const [position, entry] of scheduled.entries()) {
+    if (entry.number !== undefined && !firsts.has(entry.number)) {
+      firsts.set(entry.number, position);
+    }
+  }
+  const starts = [...firsts].sort(([a], [b]) => a - b);
+  return ({ from, to }) => {
+    let low = 0;
+    let high = starts.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if ((starts[middle] as [number, number])[0] < from) low = middle + 1;
+      else high = middle;
+    }
+    let first = scheduled.length;
+    for (let index = low; index < starts.length; index += 1) {
+      const [number, position] = starts[index] as [number, number];
+      if (number > to) break;
+      first = Math.min(first, position);
+    }
+    const picked: Entry[] = [];
+    let previous = -1;
+    let pending: Entry[] = [];
+    for (let position = first; position < scheduled.length; position += 1) {
+      const entry = scheduled[position] as Entry;
+      if (entry.number === undefined) {
+        pending.push(entry);
+        continue;
+      }
+      if (entry.number < from || entry.number > to || entry.number < previous) break;
+      picked.push(...pending, entry);
+      pending = [];
+      previous = entry.number;
+      if (entry.number === to) break;
+    }
+    return picked;
+  };
+}
+
+/** Value of a printed number: Arabic digits, positional kanji (一〇), or kanji with units (三十六). */
+function numberOf(printed: string): number {
+  const ascii = printed.normalize('NFKC');
+  if (/^[0-9]+$/u.test(ascii)) return Number(ascii);
+  const values = Array.from(ascii, (character) => numeralValues.get(character) ?? Number.NaN);
+  if (values.every((value) => value < 10)) {
+    return values.reduce((total, value) => total * 10 + value, 0);
+  }
+  let total = 0;
+  let pending = 0;
+  for (const value of values) {
+    if (value < 10) {
+      pending = value;
+    } else {
+      total += (pending || 1) * value;
+      pending = 0;
+    }
+  }
+  return total + pending;
 }
