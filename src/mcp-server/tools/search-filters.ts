@@ -65,7 +65,7 @@ export const sharedInputs = {
     'Japanese terms separated by spaces, all of which must match (AND). Write numerals as printed, such as 百兆円. Double quotes and standalone uppercase AND, OR, and NOT are rejected.',
   ),
   house: optionalFilter(z.union([house.describe('House name or alias.'), blankField])).describe(
-    'House or conference committee. Omit to search all houses.',
+    'Omit to search all houses. conference_committee, 両院 and 両院協議会 select all joint bicameral sittings. Add meeting_name "両院協議会" to find conference committees.',
   ),
   meeting_name: term.describe(
     'Part of a Japanese sitting or committee name, or its hiragana reading (予算委員会 or よさんいいんかい). Spaces separate alternatives (OR).',
@@ -103,7 +103,7 @@ export const sharedInputs = {
   start: count
     .optional()
     .describe(
-      'One-based result position. Start at 1, then pass the previous next_start with the same filters and limit.',
+      'One-based result position. Start at 1, then pass the previous next_start with the same filters and limit. For the oldest dated matches in a nonempty search, use max(1, total - applied.limit + 1) with the same filters and limit.',
     ),
   limit: limitInput(defaultLimits.meetings),
 };
@@ -132,7 +132,10 @@ export const speechInputs = {
     .optional()
     .describe('Return the whole original speech in place of the excerpt.'),
 };
-export const meetingInputSchema = z.strictObject(sharedInputs);
+export const meetingInputSchema = z.strictObject({
+  ...sharedInputs,
+  agenda_limit: count.optional().describe('Agenda items per search hit, default 10.'),
+});
 export const speechInputSchema = z.strictObject(speechInputs);
 export const pageShape = {
   truncated: z.boolean().describe('Additional results are available after this page.'),

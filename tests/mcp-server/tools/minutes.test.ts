@@ -334,9 +334,17 @@ it('retrieves header records without a date predicate and preserves multiline pr
         ocr: true,
         date: null,
         pdf_url: null,
-        agenda: { status: 'header_unavailable', items: [], edited_by: null },
+        agenda: {
+          status: 'header_unavailable',
+          items: [],
+          edited_by: null,
+          offset: 0,
+          total_items: null,
+          returned: 0,
+          next_offset: null,
+        },
       },
-      { ocr: false, agenda: { status: 'not_listed', items: [], edited_by: null } },
+      { ocr: false, agenda: { status: 'not_listed', items: [], edited_by: null, total_items: 0 } },
     ],
   });
   expect(resultText(result)).toContain(`](<${pdfURL}>)`);
@@ -368,7 +376,10 @@ it('expands a 議事日程 cross-reference in meeting search and flags an unreso
       {
         agenda: {
           status: 'extracted',
-          items: [pointer, ...scheduled],
+          items: [scheduled[1]],
+          offset: 2,
+          total_items: 3,
+          next_offset: null,
           edited_by: 'japan-parliament-mcp-server',
         },
       },
@@ -405,6 +416,171 @@ it('reads a 議事日程-only header as the meeting agenda', async () => {
   expect(getMeetingTool.output.parse(result.structuredContent).notices).not.toContain(
     'An agenda was unavailable in this header. Consult the original minutes or PDF.',
   );
+});
+
+it('pages the complete expanded agenda independently of the speech order', async () => {
+  const id = '121905261X00920251101';
+  const first = '　議事日程のとおり';
+  const second = '　第一　附帶決議';
+  const third = '　第二　新規法案\r\n　　（内閣提出）';
+  const header = [
+    '議事日程　第一号',
+    second,
+    third,
+    '──',
+    '本日の会議に付した案件',
+    first,
+    '──',
+  ].join('\r\n');
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      ...counts(1, 1),
+      meetingRecord: [
+        {
+          ...meeting(),
+          issueID: id,
+          speechRecord: [
+            { ...speech(0, header), speechID: `${id}_000` },
+            { ...speech(15, '發言'), speechID: `${id}_015` },
+          ],
+        },
+      ],
+    }),
+  );
+  const outline = await settle(
+    runToolContract(getMeetingTool, { issue_id: id, limit: 1, agenda_limit: 1 }),
+  );
+  expectSourceData(outline);
+  expect(outline.structuredContent).toMatchObject({
+    next_order: 15,
+    agenda: { offset: 0, total_items: 3, returned: 1, next_offset: 1, items: [first] },
+  });
+  const text = await settle(
+    runToolContract(getMeetingTool, {
+      issue_id: id,
+      limit: 1,
+      include_text: true,
+      start_order: 15,
+      agenda_offset: 1,
+      agenda_limit: 2,
+    }),
+  );
+  expectSourceData(text);
+  expect(text.structuredContent).toMatchObject({
+    start_order: 15,
+    next_order: null,
+    speeches: [{ text: '發言' }],
+    agenda: { offset: 1, total_items: 3, returned: 2, next_offset: null, items: [second, third] },
+  });
+  const afterEnd = await settle(
+    runToolContract(getMeetingTool, { issue_id: id, agenda_offset: 8 }),
+  );
+  expectSourceData(afterEnd);
+  expect(afterEnd.structuredContent).toMatchObject({
+    agenda: {
+      status: 'extracted',
+      edited_by: 'japan-parliament-mcp-server',
+      offset: 8,
+      total_items: 3,
+      returned: 0,
+      next_offset: null,
+      items: [],
+    },
+  });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('starts a bounded meeting-search agenda at the first item containing every folded term', async () => {
+  const header =
+    '出席者\r\n本日の會議に付した案件\r\n○附帶決議\r\n○北方領土\r\n○北方領土の附帶決議\r\n○閉會\r\n──';
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      ...counts(2, 1, 1, 2),
+      speechRecord: [{ ...meeting(), ...speech(0, header) }],
+    }),
+  );
+  const result = await settle(
+    runToolContract(searchMeetingsTool, { keywords: '北方領土 付帯決議', agenda_limit: 1 }),
+  );
+  expectSourceData(result);
+  expect(result.structuredContent).toMatchObject({
+    total: 2,
+    returned: 1,
+    next_start: 2,
+    records: [
+      {
+        agenda: {
+          offset: 2,
+          total_items: 4,
+          returned: 1,
+          next_offset: 3,
+          items: ['○北方領土の附帶決議'],
+        },
+      },
+    ],
+  });
+  expect(request().searchParams.get('any')).toBe('北方領土 付帯決議');
+  expect(request().searchParams.has('agenda_limit')).toBe(false);
+});
+
+it('uses the agenda defaults and falls back to the start when terms occur outside a single item', async () => {
+  const id = '121905261X00820251101';
+  const metadata = { ...meeting(), issueID: id };
+  const items = Array.from({ length: 51 }, (_, index) => `○${index + 1}号議案`);
+  const header = ['出席者', '本日の会議に付した案件', ...items, '──'].join('\n');
+  const row = { ...speech(0, header), speechID: `${id}_000` };
+  fetch
+    .mockResolvedValueOnce(
+      Response.json({ ...counts(1, 1), speechRecord: [{ ...metadata, ...row }] }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ ...counts(1, 1), meetingRecord: [{ ...metadata, speechRecord: [row] }] }),
+    );
+  const search = await settle(
+    runToolContract(searchMeetingsTool, { keywords: '2号議案 51号議案 出席者' }),
+  );
+  expectSourceData(search);
+  expect(search.structuredContent).toMatchObject({
+    records: [
+      {
+        agenda: {
+          offset: 0,
+          total_items: 51,
+          returned: 10,
+          next_offset: 10,
+          items: items.slice(0, 10),
+        },
+      },
+    ],
+  });
+  const lookup = await settle(runToolContract(getMeetingTool, { issue_id: id }));
+  expectSourceData(lookup);
+  expect(lookup.structuredContent).toMatchObject({
+    agenda: {
+      offset: 0,
+      total_items: 51,
+      returned: 50,
+      next_offset: 50,
+      items: items.slice(0, 50),
+    },
+  });
+});
+
+it('rejects invalid agenda inputs before asking NDL', async () => {
+  const lookup = await settle(
+    runToolContract(getMeetingTool, { issue_id: issueID, agenda_offset: -1 }),
+  );
+  const meetings = await settle(runToolContract(searchMeetingsTool, { agenda_limit: 0 }));
+  expect(lookup.isError).toBe(true);
+  expect(resultText(lookup)).toContain('agenda_offset');
+  expect(resultText(lookup)).toContain('invalid_arguments');
+  expect(meetings.isError).toBe(true);
+  expect(resultText(meetings)).toContain('agenda_limit');
+  expect(resultText(meetings)).toContain('invalid_arguments');
+  expect(searchSpeechesTool.input.safeParse({ keywords: '付則', agenda_limit: 1 }).success).toBe(
+    false,
+  );
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 const mixed = '　一、日程第四より第六までの請願及びロッ\r\n　　キード事件の徹底解明に関する請願';
@@ -445,6 +621,7 @@ it.each([
       '──',
     ],
     items: [named, mixed, petitions[0], petitions[2], overlap, petitions[3], all, nextListed],
+    searchOffset: 2,
   },
   {
     name: 'schedule titles wrapped at the base indent or to its left, and a deep committee heading',
@@ -452,24 +629,30 @@ it.each([
     keywords: '製塩施設法案',
     header: ['議事日程　第二号', ...scheduleEntries, '──'],
     items: scheduleEntries,
+    searchOffset: 0,
   },
-])('returns $name in meeting lookup and search', async ({ id, keywords, header, items }) => {
-  const metadata = { ...meeting(), issueID: id };
-  const row = { ...speech(0, header.join('\r\n')), speechID: `${id}_000` };
-  fetch.mockResolvedValueOnce(
-    Response.json({ ...counts(1, 1), meetingRecord: [{ ...metadata, speechRecord: [row] }] }),
-  );
-  fetch.mockResolvedValueOnce(
-    Response.json({ ...counts(1, 1), speechRecord: [{ ...metadata, ...row }] }),
-  );
-  const agenda = { status: 'extracted', items, edited_by: 'japan-parliament-mcp-server' };
-  const lookup = await settle(runToolContract(getMeetingTool, { issue_id: id, limit: 1 }));
-  expectSourceData(lookup);
-  const search = await settle(runToolContract(searchMeetingsTool, { keywords, limit: 1 }));
-  expectSourceData(search);
-  expect(lookup.structuredContent).toMatchObject({ agenda });
-  expect(search.structuredContent).toMatchObject({ records: [{ agenda }] });
-});
+])(
+  'returns $name in meeting lookup and search',
+  async ({ id, keywords, header, items, searchOffset }) => {
+    const metadata = { ...meeting(), issueID: id };
+    const row = { ...speech(0, header.join('\r\n')), speechID: `${id}_000` };
+    fetch.mockResolvedValueOnce(
+      Response.json({ ...counts(1, 1), meetingRecord: [{ ...metadata, speechRecord: [row] }] }),
+    );
+    fetch.mockResolvedValueOnce(
+      Response.json({ ...counts(1, 1), speechRecord: [{ ...metadata, ...row }] }),
+    );
+    const agenda = { status: 'extracted', items, edited_by: 'japan-parliament-mcp-server' };
+    const lookup = await settle(runToolContract(getMeetingTool, { issue_id: id, limit: 1 }));
+    expectSourceData(lookup);
+    const search = await settle(runToolContract(searchMeetingsTool, { keywords, limit: 1 }));
+    expectSourceData(search);
+    expect(lookup.structuredContent).toMatchObject({ agenda });
+    expect(search.structuredContent).toMatchObject({
+      records: [{ agenda: { ...agenda, offset: searchOffset, items: items.slice(searchOffset) } }],
+    });
+  },
+);
 
 it('searches only the meeting header and returns a normal miss', async () => {
   fetch.mockResolvedValueOnce(Response.json(counts(0, 0)));

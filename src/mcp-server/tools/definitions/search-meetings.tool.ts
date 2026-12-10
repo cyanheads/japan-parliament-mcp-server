@@ -1,7 +1,9 @@
 /** @fileoverview Discover sittings in chronological order through NDL's order-zero header records. */
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
-import { AgendaSchema, extractAgenda } from '@/services/minutes/agenda.js';
+import { extractAgenda } from '@/services/minutes/agenda.js';
+import { AgendaPageSchema, pageAgenda } from '@/services/minutes/agenda-page.js';
+import { matchEveryKeyword } from '@/services/minutes/keyword-matching.js';
 import { MeetingMetadataSchema, toMeetingMetadata } from '@/services/minutes/meeting-metadata.js';
 import { searchSpeeches } from '@/services/ndl/ndl-client.js';
 import { formatKokkaiResult } from '../format-kokkai-result.js';
@@ -17,7 +19,7 @@ import {
 export const searchMeetingsTool = tool('jpparl_search_meetings', {
   title: 'Search National Diet sittings',
   description:
-    'Find National Diet sittings and their printed agendas, newest dated sittings first. Undated publications retain their source order. Keywords match only the sitting header (agenda and attendance), so use them for a Japanese bill title; for words said in debate, use jpparl_search_speeches. Omit every filter to list recent sittings. Pass a returned issue_id to jpparl_get_meeting to read the minutes.',
+    'Find National Diet sittings and their printed agendas, newest dated sittings first. Undated publications retain their source order. Keywords match only the sitting header (agenda and attendance), so use them for a Japanese bill title; for words said in debate, use jpparl_search_speeches. Omit every filter to list recent sittings. Each agenda window starts at the first item matching every term, or at zero when no item matches. Pass a returned issue_id to jpparl_get_meeting to read the minutes. In that call, set agenda_offset to 0 for earlier items or to the returned agenda.next_offset to continue.',
   annotations: readAnnotations,
   input: meetingInputSchema,
   output: z.object({
@@ -28,7 +30,7 @@ export const searchMeetingsTool = tool('jpparl_search_meetings', {
     records: z
       .array(
         MeetingMetadataSchema.extend({
-          agenda: AgendaSchema.describe('Printed agenda extracted from the meeting header.'),
+          agenda: AgendaPageSchema.describe('Agenda window extracted from the meeting header.'),
         }).describe('One sitting or ancillary publication.'),
       )
       .describe('Matching sitting headers in source order.'),
@@ -121,9 +123,11 @@ export const searchMeetingsTool = tool('jpparl_search_meetings', {
   async handler(input, ctx) {
     const { params, applied, notices } = makeSearch(input, 'meetings');
     const page = await searchSpeeches(params, ctx.signal);
+    const offsetOrMatch = matchEveryKeyword(applied.keywords) ?? 0;
+    const agendaLimit = input.agenda_limit ?? 10;
     const records = page.speechRecord.map((row) => ({
       ...toMeetingMetadata(row),
-      agenda: extractAgenda(row.speech),
+      agenda: pageAgenda(extractAgenda(row.speech), agendaLimit, offsetOrMatch),
     }));
     if (records.length === 0)
       notices.push(

@@ -10,10 +10,13 @@ const ndlApi = {
   url: 'https://kokkai.ndl.go.jp/api.html',
 };
 const ndlHelpUrl = 'https://kokkai.ndl.go.jp/help.html';
+const jointSittings =
+  'conference_committee, 両院 and 両院協議会 select all joint bicameral sittings, including party leaders’ debates (国家基本政策委員会合同審査会). Add meeting_name "両院協議会" to find conference committees.';
 
 /** The three official house filters and their accepted aliases. */
 export const housesReference = {
   topic: 'houses' as const,
+  notices: [jointSittings],
   data: [
     { house: 'representatives' as const, japanese_name: '衆議院', aliases: ['衆議院'] },
     { house: 'councillors' as const, japanese_name: '参議院', aliases: ['参議院'] },
@@ -112,7 +115,7 @@ export const searchSyntaxReference = {
       { field: 'speaker_position', rule: 'Use a substring of the speaker’s title.' },
       {
         field: 'house',
-        rule: 'Omit house to search the entire corpus. 両院 and 両院協議会 both select conference committees.',
+        rule: `Omit house to search the entire corpus. ${jointSittings}`,
       },
       {
         field: 'from, until',
@@ -128,11 +131,15 @@ export const searchSyntaxReference = {
       },
       {
         field: 'start, limit',
-        rule: 'For the next search page, pass next_start as start with the same filters and limit. Start defaults to 1. Limit defaults to 10 for speeches and 25 for meetings, and is capped at 100.',
+        rule: 'For the next search page, pass next_start as start with the same filters and limit. Start defaults to 1. Limit defaults to 10 for speeches and 25 for meetings, and is capped at 100. For the oldest dated matches in a nonempty search, keep the same filters and limit and request start = max(1, total - applied.limit + 1). Undated records keep their source position and the live total can change between calls.',
       },
       {
         field: 'start_order, limit',
         rule: 'For the next meeting page, pass issue_id, next_order as start_order, and the same limit. Keep include_text true for text or omit it for an outline. A null continuation ends paging.',
+      },
+      {
+        field: 'agenda_offset, agenda_limit',
+        rule: 'For the full printed agenda, open the issue_id in jpparl_get_meeting at agenda_offset 0. Pass agenda.next_offset as agenda_offset until it is null. Speech pages advance separately with next_order.',
       },
     ],
     notes: [

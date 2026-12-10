@@ -4,12 +4,12 @@ description: Use the jpparl_* tools to trace a Japanese bill through Diet sittin
 license: Apache-2.0
 metadata:
   author: "cyanheads"
-  version: "1.1"
+  version: "1.2"
 ---
 
 ## Scope
 
-The National Diet minutes cover both houses and conference committees from May 1947. The tools require no API key. For Imperial Diet records, voting results, or a bill's legislative status, use the relevant official source for those records.
+The National Diet minutes cover both houses and their joint sittings from May 1947. The tools require no API key. For Imperial Diet records, voting results, or a bill's legislative status, use the relevant official source for those records.
 
 ## Identifiers
 
@@ -18,7 +18,7 @@ The National Diet minutes cover both houses and conference committees from May 1
 
 ## Gates
 
-- Before ruling out a bill discussion, check both the sitting header and spoken debate. If the agenda extraction is unavailable, open the linked minutes or PDF. An agenda entry establishes what the header lists. A header with no `本日の会議に付した案件` list reports its scheduled `議事日程`, including sittings that never convened (`〔会議を開くに至らなかった〕`), so check the debate before saying an item was taken up. Verify legislative outcomes separately.
+- Before ruling out a bill discussion, check both the sitting header and spoken debate. If the agenda extraction is unavailable, open the linked minutes or PDF. An agenda entry establishes what the header lists. A header with only a `議事日程` reports scheduled business, including sittings that never convened (`〔会議を開くに至らなかった〕`), so check the debate before saying an item was taken up. Verify legislative outcomes separately.
 - Before attributing a remark, check the returned speaker and setting. A name or parliamentary group (会派) substring can match multiple source values. Use `page_matches` when present to spot ambiguity on the current page.
 - Before quoting, read the full speech and cite its official `speech_url`. For rows marked `ocr`, verify the wording against the source PDF when available. If you cannot verify it, identify the quotation as machine-read text.
 
@@ -28,5 +28,5 @@ Start with `jpparl_search_speeches` when you know what was said. Open the return
 
 ## Workflows
 
-- **Trace a bill through sittings.** Search `jpparl_search_meetings` for the Japanese bill title. Compare the printed bill number and submitter where available to distinguish similarly named bills or amendments. Open the relevant sittings to read the debate.
-- **Find a historical committee or name.** The standing committees in `jpparl_list_reference` are the current statutory list. Search sittings by date and house first to find the historical or special committee name printed in the minutes. Leave the house filter unset to search across houses. `両院` selects conference committees. If results are sparse, try a legislator's hiragana reading, a variant Japanese term, or kanji numerals as printed. The `search_syntax` reference gives field-specific matching rules.
+- **Trace a bill through sittings.** Search `jpparl_search_meetings` for the Japanese bill title. Search can open partway through the agenda at the first item containing every term. For the complete printed sequence, open the `issue_id` with `agenda_offset: 0` and follow `agenda.next_offset`. Compare the printed bill number and submitter where available to distinguish similarly named bills or amendments. Open the relevant sittings to read the debate.
+- **Find a historical committee or name.** The standing committees in `jpparl_list_reference` are the current statutory list. Search sittings by date and house first to find the historical or special committee name printed in the minutes. Leave the house filter unset to search across houses. For joint sittings, use `両院`. Add `meeting_name: "国家基本政策委員会合同審査会"` for party leaders’ debates or `meeting_name: "両院協議会"` for conference committees. If results are sparse, try a legislator's hiragana reading, a variant Japanese term, or kanji numerals as printed. The `search_syntax` reference gives field-specific matching rules.

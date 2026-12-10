@@ -1,7 +1,8 @@
 /** @fileoverview Page through a meeting's speaker outline or read speech text at an exact order. */
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
-import { AgendaSchema, extractAgenda } from '@/services/minutes/agenda.js';
+import { extractAgenda } from '@/services/minutes/agenda.js';
+import { AgendaPageSchema, pageAgenda } from '@/services/minutes/agenda-page.js';
 import { MeetingMetadataSchema, toMeetingMetadata } from '@/services/minutes/meeting-metadata.js';
 import {
   SpeechMetadataSchema,
@@ -26,7 +27,7 @@ const detail = z
     source: sourceSchema,
     mode: z.enum(['outline', 'text']).optional().describe('Successful result mode.'),
     meeting: MeetingMetadataSchema.optional().describe('Sitting metadata.'),
-    agenda: AgendaSchema.optional().describe('Agenda from the order-zero record.'),
+    agenda: AgendaPageSchema.optional().describe('Agenda window from the order-zero record.'),
     total_speeches: integer.optional().describe('Full meeting row count, including the header.'),
     returned: integer.optional().describe('Speech rows returned.'),
     start_order: integer
@@ -99,7 +100,7 @@ const detail = z
 export const getMeetingTool = tool('jpparl_get_meeting', {
   title: 'Read National Diet minutes',
   description:
-    'Read National Diet minutes by issue_id or speech_id. An issue_id opens the speaker outline at the first available order, 50 rows by default. Set include_text for original Japanese text, 10 rows by default from order zero. A speech_id opens text at that exact speech. Continue with issue_id, next_order as start_order, and the same limit and mode.',
+    'Read National Diet minutes by issue_id or speech_id. An issue_id opens the speaker outline at the first available order, 50 rows by default. Set include_text for original Japanese text, 10 rows by default from order zero. A speech_id opens text at that exact speech. Continue speeches with issue_id, next_order as start_order, and the same limit and mode. Continue agenda items independently with agenda.next_offset as agenda_offset.',
   annotations: readAnnotations,
   input: z.strictObject({
     issue_id: optionalId('issue').describe(
@@ -122,6 +123,10 @@ export const getMeetingTool = tool('jpparl_get_meeting', {
       .describe(
         'Rows per page, default 50 in outline mode or 10 in text mode. Values above 100 are reduced to 100.',
       ),
+    agenda_limit: z.int().positive().optional().describe('Agenda items per page, default 50.'),
+    agenda_offset: integer
+      .optional()
+      .describe('Zero-based agenda position, default 0. Pass agenda.next_offset to continue.'),
   }),
   output: detail,
   errors: [
@@ -249,7 +254,11 @@ export const getMeetingTool = tool('jpparl_get_meeting', {
     const pageStart = Math.max(index, 0);
     const rows = ordered.slice(pageStart, pageStart + limit);
     const speeches = text ? rows.map(toSpeechText) : rows.map(toSpeechMetadata);
-    const agenda = extractAgenda(ordered.find((row) => row.speechOrder === 0)?.speech);
+    const agenda = pageAgenda(
+      extractAgenda(ordered.find((row) => row.speechOrder === 0)?.speech),
+      input.agenda_limit ?? 50,
+      input.agenda_offset ?? 0,
+    );
     const notices: string[] = [];
     if (input.limit !== undefined && input.limit > limit) notices.push(clampedNotice(input.limit));
     if (meeting.ocr) notices.push('Check machine-read text against the source PDF when available.');

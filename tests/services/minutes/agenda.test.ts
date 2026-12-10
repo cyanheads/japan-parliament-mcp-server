@@ -163,6 +163,59 @@ describe('extractAgenda with a 議事日程 block', () => {
     expect(extractAgenda(header)).toEqual(extracted(items));
   });
 
+  it('expands the printed 38–42 range without indexing a wrapped Diet-session citation', () => {
+    const bill =
+      '　第二　漁業法の一部を改正する法\r\n　　律案（第四十回国会内閣提出、\r\n　　第四十一回国会衆議院送付）';
+    const third = '　第三　水産業協同組合法の一部を改正する法律案';
+    const pointer = '　一、日程第三十八乃至第四十二の請\r\n　　願';
+    const petitions = [
+      '　第三八　地方公務員共済組合法案\r\n　　等の修正に関する請願（九件）',
+      '　第三九　旧樺太引揚市町村吏員の\r\n　　退隠料等支給に関する請願',
+      '　第四〇　地方税法中大規模償却資\r\n　　産に対する固定資産税課税定額\r\n　　引上げの請願',
+      '　第四一　地方税法の一部改正に伴\r\n　　う市県民税減収補てんに関する\r\n　　請願',
+      '　第四二　消防力増強に伴う助成基\r\n　　準引上げに関する請願',
+    ];
+    const header = [
+      '　議事日程　第八号',
+      bill,
+      third,
+      ...petitions,
+      heavyRule,
+      '○本日の会議に付した案件',
+      pointer,
+      '　以下　議事日程のとおり',
+      closingRule,
+    ].join('\r\n');
+    expect(extractAgenda(header)).toEqual(
+      extracted([pointer, ...petitions, '　以下　議事日程のとおり', bill, third]),
+    );
+  });
+
+  it('does not mistake a wrapped legal subsection for the next printed ordinal', () => {
+    const first =
+      '　第一　公共企業体等労働関係法第十六条\r\n　　第二項の規定に基づき、国会の承認を求めるの件';
+    const second = '　第二医師会、歯科医師会及び日本医療団の解散等に関する法律案（内閣提出）';
+    const header = ['　議事日程　第二十七号', first, second, closingRule].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted([first, second]));
+  });
+
+  it('keeps a Diet session citation wrapped at the numbered entry indentation', () => {
+    const first = '　第一　法律案（第三十九回国会内閣提出、\r\n　第四十回国会衆議院送付）';
+    const second = '　第二　法律案';
+    const header = ['　議事日程　第二十一号', first, second, closingRule].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted([first, second]));
+  });
+
+  it('keeps an ambiguous unspaced number jump in the title while honoring explicit gaps', () => {
+    const items = [
+      '　第一　会議室の\r\n　第四会議室への移転に関する件',
+      '　第二会議室の改修に関する件',
+      '　第九　常任委員の選任',
+    ];
+    const header = ['　議事日程　第一号', ...items, closingRule].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted(items));
+  });
+
   it('keeps printed petition ordinals with OCR variation separate from title continuations', () => {
     const items = [
       '　三七七　同外一件（中垣國男君紹介）（第九五\r\n　　　　　九\r\n　六号）',
@@ -295,6 +348,118 @@ describe('extractAgenda with a 議事日程 block', () => {
 });
 
 describe('extractAgenda without 議事日程 expansion', () => {
+  it.each([
+    [
+      '本日の公聴会で意見を聞いた案件',
+      ['　令和七年度一般会計予算', '　令和七年度特別会計予算', '　令和七年度政府関係機関予算'],
+    ],
+    ['本日の公聴会で意見を聞いた事件', ['　防衛庁設置法案及び自衛隊法案について']],
+    ['本日の公聽会で意見を聞いた事件', ['　日本國有鉄道法案について']],
+    [
+      '本日の公聽会で意見を聽いた案件',
+      ['　鉄道運賃値上の可否、もし可とする場合はその\r\n　値上率について'],
+    ],
+    ['本日の公聽会で意見を聞いた', ['　所得税法改正その他税制改正案について']],
+    ['本日の公聽会で意見を開いた事件', ['　昭和二十四年度総予算について。']],
+    [
+      '本日の公聽會において意見を聽いた案件',
+      [
+        '　所得税法の一部を改正する等の法律案（内閣提\r\n　出）（第九三號）',
+        '　非戰災者特別税法案（内閣提出）（第九四號）',
+      ],
+    ],
+    [
+      '本日の公聽會で意見を聽いた問題',
+      ['　家督相續廃止の可否', '　親族間の扶養の範圍', '　婚姻の要件、夫婦財産制及び離婚手續'],
+    ],
+    [
+      '本日の公聽会で意見を聞いた事件',
+      ['　労働組合法案及び労働関係調整法の一部を改正する法律案につ\r\n　いて'],
+    ],
+    [
+      '　　本日の会議に附した事件',
+      [
+        '○昭和二十一年度歳入歳出総決算',
+        '○昭和二十一年度特別会計歳入歳出決\r\n　算',
+        '○特殊財産資金歳入歳出決算\r\n　（司法省、文部省、厚生省、農林\r\n　省、商工省、運輸省、遞信省所管の\r\n　部）',
+      ],
+    ],
+    ['●　本日の公聽會で意見を聽いた事件：', ['　日本國有鉄道法案について']],
+  ])('reads the printed items under %s', (title, items) => {
+    const header = [
+      '昭和二十四年五月九日（月曜日）',
+      title,
+      ...items,
+      closingRule,
+      '　対象外の本文',
+    ].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted(items));
+  });
+
+  it('segments consecutive hearing and meeting lists independently in printed order', () => {
+    const items = [
+      '　臨時石炭鉱業管理について',
+      '　経済力集中排除法案に関する連合審査会開会の\r\n　件',
+    ];
+    const header = [
+      '昭和二十二年十月十六日（木曜日）',
+      '本日の公聽会で意見を聽いた案件',
+      items[0],
+      '本日の会議に付した事件',
+      items[1],
+      closingRule,
+    ].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted(items));
+  });
+
+  it('leaves a modern hearing item that fills the old print width separate', () => {
+    const items = [
+      '　子ども・子育て支援法案（内閣提出第七五号）',
+      '　総合こども園法案（内閣提出第七六号）',
+    ];
+    const header = [
+      '平成二十四年六月十二日（火曜日）',
+      '本日の公聴会で意見を聞いた案件',
+      ...items,
+      closingRule,
+    ].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted(items));
+  });
+
+  it('keeps explicit boundaries after full-width historical hearing rows', () => {
+    const items = ['　國家公務員法の一部を改正する法律案について', '　○第二号議案'];
+    const header = [
+      '昭和二十三年十一月十八日（木曜日）',
+      '本日の公聽会で意見を聞いた事件',
+      ...items,
+      closingRule,
+    ].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted(items));
+  });
+
+  it('preserves independent unnumbered historical items on consecutive lines', () => {
+    const items = ['　派遣委員の報告聽取に関する件', '　閉会中審査事件の報告書に関する件'];
+    const header = ['本日の会議に付した事件', ...items, closingRule].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted(items));
+  });
+
+  it('ignores whitespace-only rows when locating listed entry boundaries', () => {
+    const items = ['　　議長の選挙', '　　会期の件'];
+    const header = ['本日の会議に付した案件', items[0], ' ', items[1], ' ', closingRule].join(
+      '\r\n',
+    );
+    expect(extractAgenda(header)).toEqual(extracted(items));
+  });
+
+  it('does not recognize a public-hearing heading mentioned inside prose', () => {
+    const header = [
+      '次の資料は本日の公聴会で意見を聞いた案件を含む。',
+      '　関連資料',
+      closingRule,
+    ].join('\r\n');
+    expect(extractAgenda(header)).toEqual(notListed);
+  });
+
   it('groups unmarked 本日 entries by their base indentation after a numbered schedule', () => {
     const listed = ['　会期の件\r\n　　（委員長報告）', '　議員辞職の件'];
     const header = `議事日程　第一号\r\n　第一　議長の選挙\r\n${heavyRule}\r\n○本日の会議に付した案件\r\n${listed.join('\r\n')}\r\n${heavyRule}`;
@@ -421,6 +586,19 @@ describe('agenda extraction cost', { timeout: 0 }, () => {
         return {
           header: `議事日程　第一号\n　第一　件\n　（${'あ'.repeat(size / 2)}委員会提出）\n${committees.text}──`,
           items: committees.count * 2 + 1,
+        };
+      },
+    },
+    {
+      shape: 'consecutive historical hearing and meeting headings with wrapped rows',
+      build: (size: number) => {
+        const sections = repeated(
+          '本日の公聽会で意見を聞いた案件\n　臨時石炭鉱業管理について\n本日の会議に付した事件\n　経済力集中排除法案に関する連合審査会開会の\n　件\n',
+          size,
+        );
+        return {
+          header: `昭和二十二年十月十六日（木曜日）\n${sections.text}${closingRule}`,
+          items: sections.count * 2,
         };
       },
     },

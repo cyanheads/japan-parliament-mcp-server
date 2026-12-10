@@ -44,7 +44,9 @@ const topicDataSchemas = {
           house: houseSchema.describe('Canonical house filter.'),
           japanese_name: z
             .string()
-            .describe('Japanese name sent to the NDL API. 両院協議会 is a conference committee.'),
+            .describe(
+              'Japanese name sent to the NDL API. 両院協議会 selects all joint bicameral sittings.',
+            ),
           aliases: z.array(z.string()).describe('Accepted Japanese aliases.'),
         })
         .strict()
@@ -129,7 +131,10 @@ export const listReferenceTool = tool('jpparl_list_reference', {
   output: z
     .object({
       topic: topicSchema.describe('Requested reference topic.'),
-      notices: z.array(z.string()).optional().describe('Guidance when no session matches.'),
+      notices: z
+        .array(z.string())
+        .optional()
+        .describe('Guidance on the joint house filter or an empty session selection.'),
       data: z
         .union([
           topicDataSchemas.sessions,

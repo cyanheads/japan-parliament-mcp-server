@@ -13,7 +13,7 @@
 
 <div align="center">
 
-[![Install in Claude Desktop](https://img.shields.io/badge/Install_in-Claude_Desktop-D97757?style=for-the-badge&logo=anthropic&logoColor=white)](https://github.com/cyanheads/japan-parliament-mcp-server/releases/latest/download/japan-parliament-mcp-server.mcpb) [![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=japan-parliament-mcp-server&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBjeWFuaGVhZHMvamFwYW4tcGFybGlhbWVudC1tY3Atc2VydmVyIl19) [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=for-the-badge&logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect?url=vscode:mcp/install?%7B%22name%22%3A%22japan-parliament-mcp-server%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40cyanheads%2Fjapan-parliament-mcp-server%22%5D%7D)
+[![Install in Claude Desktop](https://img.shields.io/badge/Install_in-Claude_Desktop-D97757?style=for-the-badge&logo=anthropic&logoColor=white)](https://github.com/cyanheads/japan-parliament-mcp-server/releases/latest/download/japan-parliament-mcp-server.mcpb) [![Install in Codex](https://img.shields.io/badge/Install_in-Codex-000000?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU%2BT3BlbkFJPC90aXRsZT48cGF0aCBmaWxsPSJ3aGl0ZSIgZD0iTTIyLjI4MTkgOS44MjExYTUuOTg0NyA1Ljk4NDcgMCAwIDAtLjUxNTctNC45MTA4IDYuMDQ2MiA2LjA0NjIgMCAwIDAtNi41MDk4LTIuOUE2LjA2NTEgNi4wNjUxIDAgMCAwIDQuOTgwNyA0LjE4MThhNS45ODQ3IDUuOTg0NyAwIDAgMC0zLjk5NzcgMi45IDYuMDQ2MiA2LjA0NjIgMCAwIDAgLjc0MjcgNy4wOTY2IDUuOTggNS45OCAwIDAgMCAuNTExIDQuOTEwNyA2LjA1MSA2LjA1MSAwIDAgMCA2LjUxNDYgMi45MDAxQTUuOTg0NyA1Ljk4NDcgMCAwIDAgMTMuMjU5OSAyNGE2LjA1NTcgNi4wNTU3IDAgMCAwIDUuNzcxOC00LjIwNTggNS45ODk0IDUuOTg5NCAwIDAgMCAzLjk5NzctMi45MDAxIDYuMDU1NyA2LjA1NTcgMCAwIDAtLjc0NzUtNy4wNzI5em0tOS4wMjIgMTIuNjA4MWE0LjQ3NTUgNC40NzU1IDAgMCAxLTIuODc2NC0xLjA0MDhsLjE0MTktLjA4MDQgNC43NzgzLTIuNzU4MmEuNzk0OC43OTQ4IDAgMCAwIC4zOTI3LS42ODEzdi02LjczNjlsMi4wMiAxLjE2ODZhLjA3MS4wNzEgMCAwIDEgLjAzOC4wNTJ2NS41ODI2YTQuNTA0IDQuNTA0IDAgMCAxLTQuNDk0NSA0LjQ5NDR6bS05LjY2MDctNC4xMjU0YTQuNDcwOCA0LjQ3MDggMCAwIDEtLjUzNDYtMy4wMTM3bC4xNDIuMDg1MiA0Ljc4MyAyLjc1ODJhLjc3MTIuNzcxMiAwIDAgMCAuNzgwNiAwbDUuODQyOC0zLjM2ODV2Mi4zMzI0YS4wODA0LjA4MDQgMCAwIDEtLjAzMzIuMDYxNUw5Ljc0IDE5Ljk1MDJhNC40OTkyIDQuNDk5MiAwIDAgMS02LjE0MDgtMS42NDY0ek0yLjM0MDggNy44OTU2YTQuNDg1IDQuNDg1IDAgMCAxIDIuMzY1NS0xLjk3MjhWMTEuNmEuNzY2NC43NjY0IDAgMCAwIC4zODc5LjY3NjVsNS44MTQ0IDMuMzU0My0yLjAyMDEgMS4xNjg1YS4wNzU3LjA3NTcgMCAwIDEtLjA3MSAwbC00LjgzMDMtMi43ODY1QTQuNTA0IDQuNTA0IDAgMCAxIDIuMzQwOCA3Ljg3MnptMTYuNTk2MyAzLjg1NThMMTMuMTAzOCA4LjM2NCAxNS4xMTkyIDcuMmEuMDc1Ny4wNzU3IDAgMCAxIC4wNzEgMGw0LjgzMDMgMi43OTEzYTQuNDk0NCA0LjQ5NDQgMCAwIDEtLjY3NjUgOC4xMDQydi01LjY3NzJhLjc5Ljc5IDAgMCAwLS40MDctLjY2N3ptMi4wMTA3LTMuMDIzMWwtLjE0Mi0uMDg1Mi00Ljc3MzUtMi43ODE4YS43NzU5Ljc3NTkgMCAwIDAtLjc4NTQgMEw5LjQwOSA5LjIyOTdWNi44OTc0YS4wNjYyLjA2NjIgMCAwIDEgLjAyODQtLjA2MTVsNC44MzAzLTIuNzg2NmE0LjQ5OTIgNC40OTkyIDAgMCAxIDYuNjgwMiA0LjY2ek04LjMwNjUgMTIuODYzbC0yLjAyLTEuMTYzOGEuMDgwNC4wODA0IDAgMCAxLS4wMzgtLjA1NjdWNi4wNzQyYTQuNDk5MiA0LjQ5OTIgMCAwIDEgNy4zNzU3LTMuNDUzN2wtLjE0Mi4wODA1TDguNzA0IDUuNDU5YS43OTQ4Ljc5NDggMCAwIDAtLjM5MjcuNjgxM3ptMS4wOTc2LTIuMzY1NGwyLjYwMi0xLjQ5OTggMi42MDY5IDEuNDk5OHYyLjk5OTRsLTIuNTk3NCAxLjQ5OTctMi42MDY3LTEuNDk5N1oiLz48L3N2Zz4%3D)](https://developers.openai.com/codex/mcp) [![Install in GitHub Copilot](https://img.shields.io/badge/Install_in-GitHub_Copilot-000000?style=for-the-badge&logo=githubcopilot&logoColor=white)](https://vscode.dev/redirect?url=vscode:mcp/install?%7B%22name%22%3A%22japan-parliament-mcp-server%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40cyanheads%2Fjapan-parliament-mcp-server%22%5D%7D)
 
 [![Framework](https://img.shields.io/badge/Built%20on-@cyanheads/mcp--ts--core-67E8F9?style=flat-square)](https://www.npmjs.com/package/@cyanheads/mcp-ts-core)
 
@@ -29,7 +29,7 @@
 
 ## Overview
 
-Minutes of Japan's National Diet in the original Japanese, from the [National Diet Proceedings Search System](https://kokkai.ndl.go.jp/) (国会会議録検索システム) run by the National Diet Library (NDL). Coverage runs from the first session in May 1947 to the latest sitting NDL has published, across plenary sittings and committees of both houses and the conference committees between them. Find who said what, locate a bill on printed sitting agendas, and read the debate around one speech. Runs as a stdio process, a local Streamable HTTP server, or the public hosted endpoint above.
+Minutes of Japan's National Diet in the original Japanese, from the [National Diet Proceedings Search System](https://kokkai.ndl.go.jp/) (国会会議録検索システム) run by the National Diet Library (NDL). Coverage runs from the first session in May 1947 to the latest sitting NDL has published, across plenary sittings and committees of both houses and their joint bicameral sittings. Find who said what, locate a bill on printed sitting agendas, and read the debate around one speech. Runs as a stdio process, a local Streamable HTTP server, or the public hosted endpoint above.
 
 ### Tools
 
@@ -46,14 +46,14 @@ Minutes of Japan's National Diet in the original Japanese, from the [National Di
 
 - Filters: `keywords` (Japanese terms, space-separated AND, matched in the speech text), `speaker`, `speaker_group`, `speaker_position`, `speaker_role`, `meeting_name`, `house`, `issue_id`, `from` / `until` (YYYY-MM-DD, YYYY/M/D, YYYY年M月D日, or an era date such as `昭和22年5月20日`), and session or issue numbers. At least one is required; `closing_only` narrows another filter to sittings held while the Diet was out of session.
 - Each record carries `speech_id`, sitting and speaker metadata, and `body`. An excerpt contains up to 480 code points near a local keyword match or from the opening when there is no local match. Use `include_full_text: true` for the whole speech. When a speaker, group, or position filter matches more than one value on the page, `page_matches` counts each.
-- Up to 100 records per page (default 10), newest sitting first. Pass `next_start` back as `start` with the same filters and `limit`.
+- Up to 100 records per page (default 10), newest sitting first. Pass `next_start` back as `start` with the same filters and `limit`. To read the oldest dated matches, request `start = max(1, total - applied.limit + 1)` after the first nonempty search.
 
 ---
 
 ### `jpparl_search_meetings` <sub>tool</sub>
 
 - Takes the filters, paging, and order of `jpparl_search_speeches`, without the speaker fields, `issue_id`, or `include_full_text`, and returns 25 records per page by default. `keywords` match the sitting header (meeting name, attendance, printed agenda) instead of speech text, and a call with no filters lists the newest sittings.
-- Each record carries the `issue_id` for `jpparl_get_meeting`, sitting metadata, and `agenda`, whose `status` is `extracted`, `not_listed`, or `header_unavailable`. The agenda is the header's `本日の会議に付した案件` list, with the `議事日程` entries its cross-references name, or the `議事日程` alone when the header prints no such list. When it is not `extracted`, follow `meeting_url` or `pdf_url`.
+- Each record carries the `issue_id` for `jpparl_get_meeting`, sitting metadata, and `agenda`, whose `status` is `extracted`, `not_listed`, or `header_unavailable`. The agenda comes from the printed business or public-hearing list and the `議事日程` entries it references. A header with only a `議事日程` supplies the schedule. Search shows 10 items per sitting by default. With keywords, the window starts at the first item matching all terms, or at the beginning when no item matches. When it is not `extracted`, follow `meeting_url` or `pdf_url`.
 - Use `closing_only: true` to find recess sittings. NDL can omit the `closing` label even when a sitting took place during recess.
 
 ---
@@ -61,6 +61,7 @@ Minutes of Japan's National Diet in the original Japanese, from the [National Di
 ### `jpparl_get_meeting` <sub>tool</sub>
 
 - Pass an `issue_id` for a speaker outline, 50 rows per page by default. Each row carries `speech_id`, `speech_order`, speaker fields, and `character_count`. Add `include_text: true` for the original text, 10 rows by default. Both modes accept `limit` up to 100. To continue, pass `next_order` as `start_order` with the same issue, mode, and limit.
+- Agenda items page independently of speeches. Set `agenda_limit` (default 50) and pass `agenda.next_offset` as `agenda_offset` to continue. Start at offset 0 for the full agenda in print order.
 - A `speech_id` opens a text page starting at that speech. To read the question before an answer, use its `issue_id`, set `include_text: true`, and start at an earlier speech order from the outline. Pass exactly one ID.
 - A well-formed ID with no matching record returns `found: false`, a `reason` (`meeting_not_found`, `speech_not_found`, `order_not_found`), and `guidance` for finding the sitting or speech order.
 
@@ -144,14 +145,15 @@ The server has no settings of its own; the table lists the common framework ones
 | `MCP_LOG_LEVEL` | Log level (`debug`, `info`, `notice`, `warning`, `error`). | `info` |
 | `LOGS_DIR` | Directory for log files (Node.js only). | `<app-root>/logs` |
 | `OTEL_ENABLED` | Enable [OpenTelemetry](https://github.com/cyanheads/mcp-ts-core/tree/main/docs/telemetry). | `false` |
+| `MCP_USAGE_REPORTING` | **Off unless set to `true`.** Opt in to a daily summary of tool-call counts, failure types, and latency, sent to the server's author. Never includes argument values, results, or error messages. Respects `DO_NOT_TRACK`. See [Usage reports](#usage-reports). | unset (off) |
 
 See [`.env.example`](./.env.example) for the other framework overrides.
 
 ### Usage reports
 
-Usage reporting is off by default. Set `MCP_USAGE_REPORTING=true` in a local or self-hosted server's environment to send a summary of tool-call counts, failure kinds, and latency buckets to `https://telemetry.cyanheads.com/v1/reports` daily and at shutdown. Reports include a pseudonymous installation ID scoped to the receiver's origin. They omit argument values, tool outputs, error messages, and upstream hosts. Windows with no tool calls produce no report.
+Usage reports (telemetry) are **off by default**. Nothing is sent unless you set `MCP_USAGE_REPORTING=true`, and `DO_NOT_TRACK` is respected: any value other than `0`, `false`, `no`, or `off` keeps reports off.
 
-Set `DO_NOT_TRACK=1` or `MCP_USAGE_REPORTING=false` to turn reporting off. Set `MCP_USAGE_REPORTING_ENDPOINT` to an alternate HTTPS receiver, or an HTTP receiver on loopback. Invalid settings disable reporting and print a warning.
+When on, the server sends a summary to `https://telemetry.cyanheads.com/v1/reports` once a day and at shutdown: tool-call counts, failure types, latency, the server and runtime versions, OS, and CPU architecture. It identifies the install only by a keyed hash of a random ID and never includes argument values, results, error messages, environment values, or hostnames. Set `MCP_USAGE_REPORTING_ENDPOINT` to use your own receiver. [Full report format](https://github.com/cyanheads/mcp-ts-core/blob/main/framework-skills/api-telemetry/SKILL.md#usage-reports).
 
 ## Running the server
 

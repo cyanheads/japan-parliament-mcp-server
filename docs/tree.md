@@ -1,6 +1,6 @@
 # japan-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-12-01 03:38:34
+Generated on: 2026-12-10 10:07:50
 
 ```text
 japan-parliament-mcp-server/
@@ -156,7 +156,9 @@ japan-parliament-mcp-server/
 │   │       └── search-filters.ts
 │   ├── services/
 │   │   ├── minutes/
+│   │   │   ├── agenda-page.ts
 │   │   │   ├── agenda.ts
+│   │   │   ├── keyword-matching.ts
 │   │   │   ├── meeting-metadata.ts
 │   │   │   ├── speech-body.ts
 │   │   │   └── speech-metadata.ts
@@ -178,10 +180,12 @@ japan-parliament-mcp-server/
 │   ├── integration/
 │   ├── mcp-server/
 │   │   └── tools/
+│   │       ├── agenda.test.ts
 │   │       ├── minutes-spelling.test.ts
 │   │       ├── minutes.test.ts
 │   │       ├── reference.test.ts
-│   │       └── result-assertions.ts
+│   │       ├── result-assertions.ts
+│   │       └── speech-metadata.test.ts
 │   ├── prompts/
 │   ├── resources/
 │   ├── services/

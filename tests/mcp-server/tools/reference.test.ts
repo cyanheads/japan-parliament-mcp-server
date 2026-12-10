@@ -69,6 +69,21 @@ it.each([
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it.each(['houses', 'search_syntax'] as const)(
+  'explains the bicameral filter in %s',
+  async (topic) => {
+    const result = await runToolContract(listReferenceTool, { topic });
+    expectSourceData(result);
+    expect(resultText(result)).toContain('joint bicameral sittings');
+    expect(resultText(result)).toContain('meeting_name');
+  },
+);
+
+it('describes the last search page using the effective limit', async () => {
+  const result = await runToolContract(listReferenceTool, { topic: 'search_syntax' });
+  expectSourceData(result);
+  expect(resultText(result)).toContain('max(1, total - applied.limit + 1)');
+});
 const cell = (hex: string) => Buffer.from(hex, 'hex');
 // The printed Japanese column headings encoded as Shift_JIS.
 const headings = [
