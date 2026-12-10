@@ -21,7 +21,10 @@ export const SpeechMetadataSchema = z.object({
   speaker_group: z.string().nullable().describe('Speaker parliamentary group, if supplied.'),
   speaker_position: z.string().nullable().describe('Speaker position, if supplied.'),
   speaker_role: z.string().nullable().describe('Speaker role, if supplied.'),
-  start_page: z.int().nullable().describe('First PDF page of this speech, if supplied.'),
+  start_page: z
+    .int()
+    .nullable()
+    .describe('First PDF page of this speech, or null when NDL supplies no page number.'),
   speech_url: z.string().describe('Official NDL URL for this speech.'),
   character_count: z
     .int()
@@ -47,7 +50,7 @@ export function toSpeechMetadata(record: NdlSpeech): z.infer<typeof SpeechMetada
     speaker_group: record.speakerGroup ?? null,
     speaker_position: record.speakerPosition ?? null,
     speaker_role: record.speakerRole ?? null,
-    start_page: record.startPage ?? null,
+    start_page: record.startPage || null,
     speech_url: record.speechURL,
     character_count: text === null ? null : Array.from(text).length,
   };
