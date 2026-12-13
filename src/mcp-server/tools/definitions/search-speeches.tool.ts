@@ -64,7 +64,7 @@ function emptyNotices(input: z.infer<typeof speechInputSchema>) {
 export const searchSpeechesTool = tool('jpparl_search_speeches', {
   title: 'Search National Diet speeches',
   description:
-    'Search Japanese National Diet speeches by topic, speaker, group, office, committee, or dates, newest dated sittings first. Keywords match the spoken text. Available text is excerpted to up to 480 Unicode code points near a local keyword match or from the opening if no term is matched locally. Set include_full_text for the whole speech. Pass speech_id to jpparl_get_meeting to read forward from that speech. To include earlier remarks, pass issue_id, include_text: true, and an earlier actual start_order.',
+    'Search Japanese National Diet speeches by topic, speaker, group, office, committee, or dates, newest dated sittings first. Keywords match the spoken text. Available text is excerpted to up to 480 Unicode code points near a local keyword match or from the opening if no term is matched locally. Set include_full_text for the whole speech. Pass speech_id to jpparl_get_meeting to read forward from that speech. To include earlier remarks, pass issue_id, include_text: true, and an earlier actual start_order. For NDL record registration and update timestamps, call jpparl_get_meeting with speech_id.',
   annotations: readAnnotations,
   input: speechInputSchema,
   output: z.object({

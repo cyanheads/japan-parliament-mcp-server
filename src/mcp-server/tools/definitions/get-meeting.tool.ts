@@ -5,9 +5,9 @@ import { extractAgenda } from '@/services/minutes/agenda.js';
 import { AgendaPageSchema, pageAgenda } from '@/services/minutes/agenda-page.js';
 import { MeetingMetadataSchema, toMeetingMetadata } from '@/services/minutes/meeting-metadata.js';
 import {
-  SpeechMetadataSchema,
-  toSpeechMetadata,
-  toSpeechText,
+  MeetingSpeechMetadataSchema,
+  toMeetingSpeechMetadata,
+  toMeetingSpeechText,
 } from '@/services/minutes/speech-metadata.js';
 import { getMeeting } from '@/services/ndl/ndl-client.js';
 import { formatKokkaiResult } from '../format-kokkai-result.js';
@@ -44,7 +44,7 @@ const detail = z
     truncated: z.boolean().optional().describe('A later page exists when true.'),
     speeches: z
       .array(
-        SpeechMetadataSchema.extend({
+        MeetingSpeechMetadataSchema.extend({
           text: z
             .string()
             .nullable()
@@ -253,7 +253,7 @@ export const getMeetingTool = tool('jpparl_get_meeting', {
     // An empty roster with the default text start has no order-zero row.
     const pageStart = Math.max(index, 0);
     const rows = ordered.slice(pageStart, pageStart + limit);
-    const speeches = text ? rows.map(toSpeechText) : rows.map(toSpeechMetadata);
+    const speeches = text ? rows.map(toMeetingSpeechText) : rows.map(toMeetingSpeechMetadata);
     const agenda = pageAgenda(
       extractAgenda(ordered.find((row) => row.speechOrder === 0)?.speech),
       input.agenda_limit ?? 50,

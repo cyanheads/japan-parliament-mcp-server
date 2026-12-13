@@ -2,7 +2,7 @@
 
 import { z } from '@cyanheads/mcp-ts-core';
 
-import type { NdlSpeech } from '../ndl/ndl-schema.js';
+import type { NdlMeetingSpeech, NdlSpeech } from '../ndl/ndl-schema.js';
 
 /** Speech outline row, also present in search and text mode. */
 export const SpeechMetadataSchema = z.object({
@@ -33,8 +33,24 @@ export const SpeechMetadataSchema = z.object({
     .describe('Code points in the original text, or null for absent text.'),
 });
 
+/** Meeting speech outline row, adding NDL registration and update timestamps. */
+export const MeetingSpeechMetadataSchema = SpeechMetadataSchema.extend({
+  record_created_at: z
+    .string()
+    .nullable()
+    .describe(
+      'Verbatim NDL record registration timestamp string with no time-zone assumption, or null when absent.',
+    ),
+  record_updated_at: z
+    .string()
+    .nullable()
+    .describe(
+      'Verbatim NDL record update timestamp string with no time-zone assumption, or null when absent. An update timestamp does not by itself establish a wording change.',
+    ),
+});
+
 /** A meeting speech row with full text in text mode. */
-export const SpeechTextSchema = SpeechMetadataSchema.extend({
+export const MeetingSpeechTextSchema = MeetingSpeechMetadataSchema.extend({
   text: z.string().nullable().describe('Verbatim NDL text, including an empty string or null.'),
 });
 
@@ -56,7 +72,20 @@ export function toSpeechMetadata(record: NdlSpeech): z.infer<typeof SpeechMetada
   };
 }
 
-/** Map a speech row with verbatim text, preserving the distinction between empty and absent. */
-export function toSpeechText(record: NdlSpeech): z.infer<typeof SpeechTextSchema> {
-  return { ...toSpeechMetadata(record), text: record.speech ?? null };
+/** Map meeting speech metadata, preserving NDL timestamps verbatim without zone or order assumptions. */
+export function toMeetingSpeechMetadata(
+  record: NdlMeetingSpeech,
+): z.infer<typeof MeetingSpeechMetadataSchema> {
+  return {
+    ...toSpeechMetadata(record),
+    record_created_at: record.createTime ?? null,
+    record_updated_at: record.updateTime ?? null,
+  };
+}
+
+/** Map a meeting speech row with verbatim text, preserving the distinction between empty and absent. */
+export function toMeetingSpeechText(
+  record: NdlMeetingSpeech,
+): z.infer<typeof MeetingSpeechTextSchema> {
+  return { ...toMeetingSpeechMetadata(record), text: record.speech ?? null };
 }

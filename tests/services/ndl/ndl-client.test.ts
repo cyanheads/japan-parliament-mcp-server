@@ -341,6 +341,57 @@ it('rejects malformed success envelopes without caching them', async () => {
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
+it.each([
+  {
+    label: 'omitted speechRecord at start 1',
+    payload: { ...emptyPage, numberOfRecords: 5 },
+    filters: { any: 'positive-empty-omitted' },
+  },
+  {
+    label: 'empty speechRecord array at start 1',
+    payload: { ...emptyPage, numberOfRecords: 5, speechRecord: [] },
+    filters: { any: 'positive-empty-array' },
+  },
+  {
+    label: 'omitted speechRecord at start 2',
+    payload: { ...emptyPage, numberOfRecords: 5, startRecord: 2 },
+    filters: { any: 'positive-empty-start2', startRecord: '2' },
+  },
+])(
+  'rejects a positive-total empty speech page ($label) without caching it',
+  async ({ payload, filters }) => {
+    fetch.mockResolvedValueOnce(json(payload));
+    fetch.mockResolvedValueOnce(json());
+    await expect(search(filters)).rejects.toMatchObject({
+      data: { reason: 'upstream_response_invalid', retryable: false },
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const repaired = search(filters);
+    await vi.advanceTimersByTimeAsync(3_000);
+    await expect(repaired).resolves.toMatchObject({
+      numberOfRecords: 0,
+      numberOfReturn: 0,
+      speechRecord: [],
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  },
+);
+
+it('parses and caches a zero-hit speech page with an explicit empty speechRecord array', async () => {
+  fetch.mockResolvedValueOnce(json({ ...emptyPage, speechRecord: [] }));
+  await expect(search({ any: 'explicit-empty-array' })).resolves.toMatchObject({
+    numberOfRecords: 0,
+    numberOfReturn: 0,
+    nextRecordPosition: null,
+    speechRecord: [],
+  });
+  await expect(search({ any: 'explicit-empty-array' })).resolves.toMatchObject({
+    numberOfRecords: 0,
+    speechRecord: [],
+  });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 function speechRow(speechOrder: number) {
   return {
     issueID: issueId,

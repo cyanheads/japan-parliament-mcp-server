@@ -32,8 +32,12 @@ const speech = z.object({
   speechURL: z.url({ protocol: /^https?$/ }),
   speech: optionalText,
 });
+const meetingSpeech = speech.extend({
+  createTime: optionalText,
+  updateTime: optionalText,
+});
 const speechHit = metadata.extend(speech.shape);
-const meeting = metadata.extend({ speechRecord: z.array(speech) });
+const meeting = metadata.extend({ speechRecord: z.array(meetingSpeech) });
 const counts = z.object({
   numberOfRecords: z.int().nonnegative(),
   numberOfReturn: z.int().nonnegative(),
@@ -43,6 +47,8 @@ const counts = z.object({
 
 /** Native NDL speech row, including the optional verbatim body. */
 export type NdlSpeech = z.infer<typeof speech>;
+/** Native NDL meeting speech row, including optional registration and update timestamps. */
+export type NdlMeetingSpeech = z.infer<typeof meetingSpeech>;
 /** Native NDL speech search row with its parent meeting metadata. */
 export type NdlSpeechHit = z.infer<typeof speechHit>;
 /** Native NDL meeting and its ordered transcript rows. */
@@ -50,7 +56,7 @@ export type NdlMeeting = z.infer<typeof meeting>;
 
 function validPage(page: z.infer<typeof counts>, rows: readonly unknown[]): boolean {
   if (page.numberOfReturn !== rows.length) return false;
-  if (rows.length === 0) return page.nextRecordPosition === null;
+  if (rows.length === 0) return page.numberOfRecords === 0 && page.nextRecordPosition === null;
   const last = page.startRecord + rows.length - 1;
   if (last > page.numberOfRecords) return false;
   return page.nextRecordPosition === (last < page.numberOfRecords ? last + 1 : null);

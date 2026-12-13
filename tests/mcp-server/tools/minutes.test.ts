@@ -694,6 +694,34 @@ it('rejects a malformed result envelope and exposes only safe recovery', async (
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  {
+    name: 'speech search with omitted speechRecord',
+    bad: counts(5, 0),
+    good: counts(0, 0),
+    call: () => runToolContract(searchSpeechesTool, { keywords: '空頁検証語' }),
+  },
+  {
+    name: 'meeting search with empty speechRecord',
+    bad: { ...counts(5, 0), speechRecord: [] },
+    good: { ...counts(0, 0), speechRecord: [] },
+    call: () => runToolContract(searchMeetingsTool, { keywords: '空頁会議検証語' }),
+  },
+])('rejects a positive-total empty page in $name without caching', async ({ bad, good, call }) => {
+  fetch.mockResolvedValueOnce(Response.json(bad)).mockResolvedValueOnce(Response.json(good));
+  const rejected = await settle(call());
+  expect(rejected).toMatchObject({
+    isError: true,
+    structuredContent: {
+      error: { data: { reason: 'upstream_response_invalid', retryable: false } },
+    },
+  });
+  const recovered = await settle(call());
+  expectSourceData(recovered);
+  expect(recovered.structuredContent).toMatchObject({ total: 0, returned: 0, records: [] });
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
 it('pages the nested outline and follows real speech orders across text pages', async () => {
   const firstText = '　○発言\r\n第二行\r\n';
   const rows = Array.from({ length: 501 }, (_, index) => speech(index + 2, '発言')).reverse();
