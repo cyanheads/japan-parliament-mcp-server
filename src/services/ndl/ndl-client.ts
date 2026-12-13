@@ -43,8 +43,7 @@ let waiting = 0;
 const shutdown = new AbortController();
 
 type SourceData =
-  | { endpoint: 'speech'; value: NdlSpeechPage }
-  | { endpoint: 'meeting'; value: NdlMeeting | null };
+  { endpoint: 'speech'; value: NdlSpeechPage } | { endpoint: 'meeting'; value: NdlMeeting | null };
 type CacheEntry = { data: SourceData; sizeBytes: number; expiresAt: number };
 type Subscriber = (outcome: { data: SourceData } | { error: unknown }) => void;
 type Pending = { controller: AbortController; subscribers: Set<Subscriber> };
