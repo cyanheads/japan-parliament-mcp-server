@@ -4,7 +4,7 @@ description: Use the jpparl_* tools to trace a Japanese bill through Diet sittin
 license: Apache-2.0
 metadata:
   author: "cyanheads"
-  version: "1.2"
+  version: "1.3"
 ---
 
 ## Scope
@@ -18,7 +18,7 @@ The National Diet minutes cover both houses and their joint sittings from May 19
 
 ## Gates
 
-- Before ruling out a bill discussion, check both the sitting header and spoken debate. If the agenda extraction is unavailable, open the linked minutes or PDF. An agenda entry establishes what the header lists. A header with only a `議事日程` reports scheduled business, including sittings that never convened (`〔会議を開くに至らなかった〕`), so check the debate before saying an item was taken up. Verify legislative outcomes separately.
+- Before ruling out a bill discussion, check both the sitting header and spoken debate. If the agenda extraction is unavailable, open the linked minutes or PDF. An agenda entry establishes what the header lists. A header with only a `議事日程` reports scheduled business, including sittings that never convened (flagged in `agenda.unconvened_note` with the printed `〔会議を開くに至らなかった〕` note), so check the debate before saying an item was taken up. Verify legislative outcomes separately.
 - Before attributing a remark, check the returned speaker and setting. A name or parliamentary group (会派) substring can match multiple source values. Use `page_matches` when present to spot ambiguity on the current page.
 - Before quoting, read the full speech and cite its official `speech_url`. For rows marked `ocr`, verify the wording against the source PDF when available. If you cannot verify it, identify the quotation as machine-read text.
 

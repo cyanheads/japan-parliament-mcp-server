@@ -3,20 +3,24 @@
 import { z } from '@cyanheads/mcp-ts-core';
 
 const editor = 'japan-parliament-mcp-server';
-const numeral = '〇零一二三四五六七八九十百千壱弐参拾0-9０-９';
+const numeral = '〇○零一二三四五六七八九十百千壱弐参拾0-9０-９';
 const meetingHeading = /^(?:[○●]\s*)?本日の[会會]議に[付附]した(?:案件|事件)\s*[:：]?$/u;
 const hearingHeading =
   /^(?:[○●]\s*)?本日の公[聴聽][会會](?:で|において)意見を[聞聴聽開]いた(?:案件|事件|問題)?\s*[:：]?$/u;
 const scheduleHeading = new RegExp(`^(?:[○●]\\s*)?議事日程\\s*第[${numeral}]+[号號]$`, 'u');
 const rule = /^(?:[◇・\s]*[‐‑‒–—―−ーｰ─━═－-]){2,}[◇・\s]*$/u;
 const opening =
-  /^(?:○\s*)?(?:午前|午後)\s*[〇零一二三四五六七八九十壱弐参拾0-9０-９]+\s*[時时](?:[〇零一二三四五六七八九十壱弐参拾0-9０-９\s]+分|\s*半)?\s*開[議会會]$/u;
-const explicitEntry =
-  /^(?:○|日程\s*第|第[〇零一二三四五六七八九十百千万壱弐参拾0-9０-９]+[号號]|(?:第\s*)?[〇零一二三四五六七八九十百千万壱弐参拾0-9０-９]+(?:[、．.)）]|\s{1,}))/u;
+  /^(?:○\s*)?(?:午前|午後)\s*[〇零一二三四五六七八九十壱弐参拾0-9０-９]+\s*[時时](?:[〇零一二三四五六七八九十壱弐参拾0-9０-９\s]+分|\s*半)?\s*開[議会會]。?$/u;
+const explicitEntry = new RegExp(
+  `^(?:○|日程\\s*第|第[${numeral}万]+[号號](?![）)])|(?:第\\s*)?[${numeral}万]+(?:[、．.)）]|\\s{1,}))`,
+  'u',
+);
 // Lines a 議事日程 prints before its first entry: its date, scheduled time, and bracketed notes.
 const scheduleDate = /^(?:明治|大正|昭和|平成|令和)[^年]*年[^日]*日(?:（.曜日）)?$/u;
 const scheduleTime = /^(?:午前|午後|正午)[^開本]*(?:開[議会會]|本会議)$/u;
 const note = /^〔[^〕]*〕$/u;
+// Standalone bracketed note recording that the sitting never convened (excludes post-recess notes).
+const unconvenedNote = /^[〔［](?:本日は)?[会會]議を開くに至らなか[っつ]た[〕］]$/u;
 // A 議事日程 that continues past a rule does so under a category heading, which may also open it.
 const category = /^(?:請\s*願|陳\s*情)(?:日\s*程)?$/u;
 const inlineCategory = /^(?:(?:請\s*願|陳\s*情)日\s*程|請\s+願|陳\s+情)$/u;
@@ -24,9 +28,9 @@ const committee = /^（[^（）]+委員会）$/u;
 // A dotted line separates sections inside a 議事日程 without ending it.
 const dotted = /^[…‥]{2,}$/u;
 const scheduleNumber = new RegExp(`^第\\s*([${numeral}]+)`, 'u');
-const scheduleCitation = /^(?:回[国國][会會]|[条條項](?=第|の|に|改|[、，）)]|$))/u;
+const scheduleCitation = /^(?:回[国國][会會]|[条條項](?=第|の|に|改|[\s、，）)]|$)|[号號][）)])/u;
 const ordinalSeparator = /^[\s、，．.)）]/u;
-const billNumberEnd = new RegExp(`^第[${numeral}]+[号號][）)]$`, 'u');
+const damagedOrdinalSuffix = /^\S\s/u;
 const damagedScheduleNumber = new RegExp(`^節\\s*[${numeral}]+[\\s、．.)）]`, 'u');
 /**
  * Printed petition ordinals can have ○ for zero, 大 for 六, or no gap before the title.
@@ -34,6 +38,10 @@ const damagedScheduleNumber = new RegExp(`^節\\s*[${numeral}]+[\\s、．.)）]`
  */
 const barePetitionNumber =
   /^(?:[〇○一二三四五六七八九]{2,}(?:[ \t　]+(?=\S)|(?![〇○一二三四五六七八九]|[号號][）)]$)(?=\p{Script=Han}))|大[〇○一二三四五六七八九]{2}[ \t　]+(?=\S))/u;
+// Complete titles can land on the fixed 21/28-column edge without wrapping onto the next line.
+const completeTitleEnd = /(?:[）)]|の件|法律案|法案|計算書|決算書|について|予算)$/u;
+const titleContinuation = /^(?:[（(]|の|を|に|及び|並びに|等|について|に関する)/u;
+const maxPrefixDigits = 16;
 // An agenda entry that names one 日程 number before its title stands for that 議事日程 entry.
 const namedSchedule = new RegExp(`^(?:[一１1][、，,．.]\\s*)?日程\\s*第\\s*([${numeral}]+)`, 'u');
 // Cross-references are matched on the whole entry with whitespace removed.
@@ -52,6 +60,7 @@ const mixedPetitionRange = new RegExp(
 );
 const numeralValues = new Map([
   ['〇', 0],
+  ['○', 0],
   ['零', 0],
   ['一', 1],
   ['壱', 1],
@@ -76,7 +85,7 @@ type Entry = { start: number; end: number; number: number | undefined };
 type Range = { from: number; to: number };
 type Reference = { targets: 'all' | Range[]; concrete: boolean };
 
-/** Extraction status, source item text, and the editor when items were extracted. */
+/** Extraction status, source item text, attribution, and any unconvened sitting note. */
 export const AgendaSchema = z.object({
   status: z
     .enum(['extracted', 'not_listed', 'header_unavailable'])
@@ -92,6 +101,12 @@ export const AgendaSchema = z.object({
     .literal(editor)
     .nullable()
     .describe('Server that extracted the agenda, or null when no items were extracted.'),
+  unconvened_note: z
+    .string()
+    .nullable()
+    .describe(
+      'Verbatim bracketed source line stating the sitting never convened when no 本日の… list is present, or null otherwise.',
+    ),
 });
 
 /**
@@ -102,7 +117,7 @@ export const AgendaSchema = z.object({
  */
 export function extractAgenda(text: string | null | undefined): z.infer<typeof AgendaSchema> {
   if (text == null || text === '') {
-    return { status: 'header_unavailable', items: [], edited_by: null };
+    return { status: 'header_unavailable', items: [], edited_by: null, unconvened_note: null };
   }
 
   const lines: Line[] = Array.from(text.matchAll(/[^\r\n]+/gu), (line) => ({
@@ -113,6 +128,9 @@ export function extractAgenda(text: string | null | undefined): z.infer<typeof A
   }));
   const scheduled = readSchedule(lines).flatMap((run) => segment(run, 'schedule'));
   const listed = readListed(lines);
+  const unconvened =
+    listed === undefined ? lines.find((line) => unconvenedNote.test(line.trimmed)) : undefined;
+  const unconvened_note = unconvened ? text.slice(unconvened.start, unconvened.end) : null;
 
   let entries: Entry[];
   if (listed === undefined) {
@@ -165,12 +183,15 @@ export function extractAgenda(text: string | null | undefined): z.infer<typeof A
     // A list made only of unresolved cross-references names no agenda entry.
     if (!concrete) entries = [];
   }
-  if (entries.length === 0) return { status: 'not_listed', items: [], edited_by: null };
+  if (entries.length === 0) {
+    return { status: 'not_listed', items: [], edited_by: null, unconvened_note };
+  }
   // Slicing the source preserves every line ending and blank line inside an item.
   return {
     status: 'extracted',
     items: entries.map((entry) => text.slice(entry.start, entry.end)),
     edited_by: editor,
+    unconvened_note,
   };
 }
 
@@ -178,7 +199,6 @@ export function extractAgenda(text: string | null | undefined): z.infer<typeof A
 function readListed(lines: Line[]): Entry[] | undefined {
   const sections: Line[][] = [];
   let section: Line[] | undefined;
-  let hasHearing = false;
   for (const line of lines) {
     const { trimmed } = line;
     if (section && (rule.test(trimmed) || opening.test(trimmed) || scheduleHeading.test(trimmed))) {
@@ -187,14 +207,12 @@ function readListed(lines: Line[]): Entry[] | undefined {
     if (isListedHeading(trimmed)) {
       section = [];
       sections.push(section);
-      hasHearing ||= hearingHeading.test(trimmed);
       continue;
     }
     if (trimmed !== '') section?.push(line);
   }
   if (sections.length === 0) return;
-  const printedHearing = hasHearing && /^昭和[^年]*年/u.test(lines[0]?.trimmed ?? '');
-  return sections.flatMap((rows) => segment(rows, 'listed', printedHearing));
+  return sections.flatMap((rows) => segment(rows, 'listed'));
 }
 
 function isListedHeading(line: string): boolean {
@@ -218,7 +236,7 @@ function readSchedule(lines: Line[]): Line[][] {
     if (isListedHeading(trimmed) || scheduleHeading.test(trimmed)) break;
     if (trimmed === '') continue;
     if (runs.length === 0 && run.length === 0) {
-      if (category.test(trimmed) || startsScheduleEntry(trimmed)) {
+      if (category.test(trimmed) || matchScheduleEntry(trimmed) !== undefined) {
         run.push(line);
       } else if (
         ![rule, dotted, scheduleDate, scheduleTime, note].some((shape) => shape.test(trimmed))
@@ -248,71 +266,105 @@ function readSchedule(lines: Line[]): Line[][] {
   return runs.filter((entries) => entries.length > 0);
 }
 
-/** Clear schedule markers may start an entry at any indentation. */
-function startsScheduleEntry(line: string, previous?: number): boolean {
+/**
+ * Match a schedule-entry opener at any indentation and return its parsed ordinal (or `undefined`
+ * for unnumbered/damaged entries). Returns `undefined` when the line continues the preceding item.
+ */
+function matchScheduleEntry(
+  line: string,
+  previous?: number,
+): { number: number | undefined } | undefined {
+  if (explicitEntry.test(line)) {
+    const number = scheduleNumber.exec(line)?.[1];
+    return { number: number === undefined ? undefined : numberOf(number) };
+  }
   if (
-    explicitEntry.test(line) ||
     damagedScheduleNumber.test(line) ||
     // A bare 請願 can be the last wrapped word of a petition title.
     inlineCategory.test(line) ||
     committee.test(line)
   ) {
-    return true;
+    return { number: undefined };
   }
   const ordinal = scheduleNumber.exec(line);
-  if (ordinal?.[1] === undefined) return false;
+  if (ordinal?.[1] === undefined) return undefined;
+  const digits = ordinal[1];
   const suffix = line.slice(ordinal[0].length);
-  if (scheduleCitation.test(suffix)) return false;
-  // A bare ordinal in running text needs evidence that it belongs to this numbering run.
-  return (
-    previous === undefined ||
-    suffix === '' ||
-    ordinalSeparator.test(suffix) ||
-    numberOf(ordinal[1]) === previous + 1
-  );
+  if (scheduleCitation.test(suffix)) return undefined;
+  if (suffix === '' || ordinalSeparator.test(suffix)) {
+    return { number: numberOf(digits) };
+  }
+  // A single OCR-damaged trailing character before whitespace starts an unnumbered entry.
+  if (damagedOrdinalSuffix.test(suffix)) {
+    return { number: undefined };
+  }
+  if (previous === undefined) {
+    return { number: numberOf(digits) };
+  }
+  // An unspaced title may start with a numeral kanji (e.g. 第六九千葉県…); match a prefix of previous + 1.
+  const target = previous + 1;
+  const digitOffset = ordinal[0].length - digits.length;
+  const limit = Math.min(digits.length, maxPrefixDigits);
+  for (let end = limit; end >= 1; end -= 1) {
+    const remainder = line.slice(digitOffset + end);
+    if (!scheduleCitation.test(remainder) && numberOf(digits.slice(0, end)) === target) {
+      return { number: target };
+    }
+  }
+  if (digits.length > limit && numberOf(digits) === target) {
+    return { number: target };
+  }
+  return undefined;
 }
 
-/** Printed hearing lists use a fixed title column, with hanging commas beyond the edge. */
-function fillsHearingColumn(line: Line): boolean {
-  // A complete bill citation can end exactly at the column edge.
-  if (/[号號][）)]$/u.test(line.trimmed)) return false;
-  const width = line.trimmed.replace(/、$/u, '').length;
-  return line.indentation === 1 && (width === 21 || width === 28);
+/** Fixed-width printed lists wrap at 21 or 28 chars, with hanging commas beyond the edge. */
+function fillsColumn(previous: Line, next: Line): boolean {
+  if (previous.indentation !== 1) return false;
+  const width = previous.trimmed.replace(/、$/u, '').length;
+  if (width !== 21 && width !== 28) return false;
+  if (completeTitleEnd.test(previous.trimmed)) {
+    return titleContinuation.test(next.trimmed);
+  }
+  return true;
 }
 
 /** The 本日 list can be unnumbered, so it also starts entries at its base indentation. */
-function segment(rows: Line[], block: 'schedule' | 'listed', printedHearing = false): Entry[] {
+function segment(rows: Line[], block: 'schedule' | 'listed'): Entry[] {
   const baseIndentation =
     block === 'listed'
       ? rows.reduce((least, row) => Math.min(least, row.indentation), Number.POSITIVE_INFINITY)
       : undefined;
+  const fixedColumn =
+    block === 'listed' && rows.every((row) => row.trimmed.replace(/、$/u, '').length <= 29);
   const entries: Entry[] = [];
   let entryIndentation: number | undefined;
   let previous: Line | undefined;
   for (const row of rows) {
     const current = entries.at(-1);
-    const explicitListedEntry = block === 'listed' && explicitEntry.test(row.trimmed);
-    const wrapsHearingTitle =
-      printedHearing &&
-      previous !== undefined &&
-      fillsHearingColumn(previous) &&
-      (!explicitListedEntry || billNumberEnd.test(row.trimmed));
-    const startsEntry =
-      block === 'schedule'
-        ? startsScheduleEntry(row.trimmed, current?.number) ||
-          (row.indentation === entryIndentation && barePetitionNumber.test(row.trimmed))
-        : !wrapsHearingTitle && (explicitListedEntry || row.indentation === baseIndentation);
+    let matched: { number: number | undefined } | undefined;
+    let startsEntry: boolean;
+    if (block === 'schedule') {
+      matched = matchScheduleEntry(row.trimmed, current?.number);
+      startsEntry =
+        matched !== undefined ||
+        (row.indentation === entryIndentation && barePetitionNumber.test(row.trimmed));
+    } else if (explicitEntry.test(row.trimmed)) {
+      startsEntry = true;
+    } else {
+      startsEntry =
+        row.indentation === baseIndentation &&
+        !(fixedColumn && previous !== undefined && fillsColumn(previous, row));
+    }
     previous = row;
     if (current && !startsEntry) {
       current.end = row.end;
       continue;
     }
     entryIndentation = row.indentation;
-    const number = scheduleNumber.exec(row.trimmed)?.[1];
     entries.push({
       start: row.start,
       end: row.end,
-      number: number === undefined ? undefined : numberOf(number),
+      number: matched?.number,
     });
   }
   return entries;

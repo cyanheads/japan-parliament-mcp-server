@@ -4,16 +4,19 @@
  */
 import { describe, expect, it } from 'vitest';
 import { extractAgenda } from '@/services/minutes/agenda.js';
+import { pageAgenda } from '@/services/minutes/agenda-page.js';
 import { expectLinearCost } from '../../helpers/linear-time.js';
 
 const editor = 'japan-parliament-mcp-server';
 const heavyRule = '　　　　━━━━━━━━━━━━━';
 const closingRule = '　　　　　─────・─────';
 
-function extracted(items: string[]) {
-  return { status: 'extracted', items, edited_by: editor };
+function extracted(items: string[], unconvenedNote: string | null = null) {
+  return { status: 'extracted', items, edited_by: editor, unconvened_note: unconvenedNote };
 }
-const notListed = { status: 'not_listed', items: [], edited_by: null };
+function notListed(unconvenedNote: string | null = null) {
+  return { status: 'not_listed', items: [], edited_by: null, unconvened_note: unconvenedNote };
+}
 
 describe('extractAgenda with a 議事日程 block', () => {
   it('reads a standalone 議事日程 block, skipping its date and opening time and stopping at the rule', () => {
@@ -216,6 +219,92 @@ describe('extractAgenda with a 議事日程 block', () => {
     expect(extractAgenda(header)).toEqual(extracted(items));
   });
 
+  it('reads ○ as zero in schedule ordinals and cross-references', () => {
+    const tenth = '　第一○　地方自治法の一部を改正する法律案';
+    const eleventh = '　第一一地方税法の一部を改正する法律案';
+    const pointer = '　一、日程第十より第十一まで';
+    const header = [
+      '　議事日程　第一○号',
+      '　第九　会期の件',
+      tenth,
+      eleventh,
+      heavyRule,
+      '○本日の会議に付した案件',
+      pointer,
+      closingRule,
+    ].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted([pointer, tenth, eleventh]));
+  });
+
+  it('starts a new unnumbered entry on a single-char damaged ordinal and preserves ranges across it', () => {
+    const damagedInStandalone = [
+      '　第八四　国道四号線改修工事等促進に関する請願（委員長報告）',
+      '　第八玉　道路費予算増額に関する請願（委員長報告）',
+      '　第八六　河川改修工事促進に関する請願（委員長報告）',
+    ];
+    expect(
+      extractAgenda(['　議事日程　第一四号', ...damagedInStandalone, closingRule].join('\r\n')),
+    ).toEqual(extracted(damagedInStandalone));
+
+    const damagedDash = [
+      '　第三〇　北海道大谷地せき止工事等施行に関する請願（委員長報告）',
+      '　第三—　北海道倶知安、赤井川村間道路開さく等に関する請願（委員長報告）',
+    ];
+    expect(
+      extractAgenda(['　議事日程　第二一号', ...damagedDash, closingRule].join('\r\n')),
+    ).toEqual(extracted(damagedDash));
+
+    /**
+     * Reproduces 113915254X00719961218: 第一ニ must store number: undefined so 日程第一より第一八まで
+     * does not break out on seeing partial prefix 1 < 11.
+     */
+    const rangeItems = [
+      '　第一〇　高齢者の雇用機会の創出等に関する請願（七件）',
+      '　第一一　労働行政における地方事務官制度の取\r\n　　扱いに関する請願',
+      '　第一ニ　新たな農業・農村基本良の制定に関す\r\n　　る請願',
+      '　第一三　林野公共事業の促進に関する請願',
+      '　第一八　総合的難病対策の早期確立に関する請\r\n　　願',
+    ];
+    const pointer = '　一、日程第一〇より第一八まで';
+    const header = [
+      '○議事日程　第七号',
+      ...rangeItems,
+      heavyRule,
+      '○本日の会議に付した案件',
+      pointer,
+      closingRule,
+    ].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted([pointer, ...rangeItems]));
+  });
+
+  it('matches an unspaced sequential prefix before a numeral-starting title and stores that prefix', () => {
+    // Reproduces 102415254X04619560511: 六九千 parses as 9000, but prefix 六九 = 68 + 1 = 69.
+    const items = [
+      '　第六八　北海道浜益村等の漁業転換',
+      '　第六九千葉県県営大利根、干潟用排\r\n　　水路工事費増額の請願',
+      '　第七〇埼玉県河川改修に関する請願',
+    ];
+    const pointer = '　一、日程第六八より第七〇まで';
+    const header = [
+      '　議事日程　第四六号',
+      ...items,
+      heavyRule,
+      '○本日の会議に付した案件',
+      pointer,
+      closingRule,
+    ].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted([pointer, ...items]));
+  });
+
+  it('keeps wrapped legal citations followed by whitespace attached to the schedule entry', () => {
+    const items = [
+      '　第一　公共企業体等労働関係法第十六条\r\n　　第二項　国会の承認を求めるの件',
+      '　第二　民法\r\n　　第三条　改正の件\r\n　　第三條　附則の件',
+    ];
+    const header = ['　議事日程　第二七号', ...items, closingRule].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted(items));
+  });
+
   it('keeps printed petition ordinals with OCR variation separate from title continuations', () => {
     const items = [
       '　三七七　同外一件（中垣國男君紹介）（第九五\r\n　　　　　九\r\n　六号）',
@@ -264,7 +353,7 @@ describe('extractAgenda with a 議事日程 block', () => {
     const bill = '　第一　船舶職員法の一部を改正する法律案（内閣提出）';
     const petition = '　第一　港湾整備に関する陳情書（第二号）';
     const header = `　議事日程　第五十六号\r\n　　　午後二時開議\r\n${bill}\r\n${lightRule}\r\n${heading}\r\n${petition}\r\n${lightRule}\r\n${closed}`;
-    expect(extractAgenda(header)).toEqual(extracted([bill, heading, petition]));
+    expect(extractAgenda(header)).toEqual(extracted([bill, heading, petition], closed));
   });
 
   it('keeps a dotted line out of every entry and reads the section after it', () => {
@@ -275,7 +364,7 @@ describe('extractAgenda with a 議事日程 block', () => {
     const address =
       '　　一　国務大臣の演説（観光基本法に基づく昭\r\n　　　和四十三年度年次報告及び昭和四十四年度\r\n　　　観光政策について）';
     const header = `昭和四十四年六月十日（火曜日）\r\n${lightRule}\r\n　議事日程　第三十七号\r\n　　昭和四十四年六月十日\r\n　　　午後二時開議\r\n${bills.join('\r\n')}\r\n　　　　…………………………………\r\n${address}\r\n${lightRule}\r\n${closed}`;
-    expect(extractAgenda(header)).toEqual(extracted([...bills, address]));
+    expect(extractAgenda(header)).toEqual(extracted([...bills, address], closed));
   });
 
   const petitions = [
@@ -288,12 +377,12 @@ describe('extractAgenda with a 議事日程 block', () => {
   it('reads a 請願日程 section after a dotted line', () => {
     const bill = '　第一　船舶職員法の一部を改正する法律案（内\r\n　　　　閣提出）';
     const header = `　議事日程　第五十六号\r\n　　昭和四十八年九月二十六日\r\n　　　午後二時開議\r\n${bill}\r\n　　　　…………………………………\r\n${petitions.join('\r\n')}\r\n${lightRule}\r\n${closed}`;
-    expect(extractAgenda(header)).toEqual(extracted([bill, ...petitions]));
+    expect(extractAgenda(header)).toEqual(extracted([bill, ...petitions], closed));
   });
 
   it('reads a 議事日程 that opens with its 請願日程 heading', () => {
     const header = `　議事日程　第五十五号\r\n　　昭和四十八年九月二十五日\r\n　　　午後二時開議\r\n${petitions.join('\r\n')}\r\n${lightRule}\r\n${closed}`;
-    expect(extractAgenda(header)).toEqual(extracted(petitions));
+    expect(extractAgenda(header)).toEqual(extracted(petitions, closed));
   });
 
   it('ends a 議事日程 block at an opening line', () => {
@@ -333,6 +422,7 @@ describe('extractAgenda with a 議事日程 block', () => {
     {
       name: 'a 議事日程 block without entries',
       header: `　議事日程　第六十五号\r\n　　昭和四十一年六月十七日\r\n　　　午後二時開議\r\n　　　　—————————————\r\n　　〔会議を開くに至らなかった〕`,
+      unconvenedNote: '　　〔会議を開くに至らなかった〕',
     },
     {
       name: 'a 議事日程 block whose first line after the heading is neither a preamble line nor an entry',
@@ -342,8 +432,54 @@ describe('extractAgenda with a 議事日程 block', () => {
       name: 'a 議事日程 heading mentioned inside a longer line',
       header: `報告　議事日程　第一号\r\n　第一　会期の件\r\n${heavyRule}`,
     },
-  ])('reports not_listed for $name', ({ header }) => {
-    expect(extractAgenda(header)).toEqual(notListed);
+  ])('reports not_listed for $name', ({ header, unconvenedNote = null }) => {
+    expect(extractAgenda(header)).toEqual(notListed(unconvenedNote));
+  });
+
+  it.each([
+    {
+      name: 'standard bracket note (107105254X06419730926)',
+      line: '　　〔会議を開くに至らなかった〕',
+    },
+    {
+      name: 'historical full-size つ and 本日は (100705254X00619491220)',
+      line: '　　　　〔本日は会議を開くに至らなかつた〕',
+    },
+    {
+      name: 'OCR right square bracket (104305254X03319630613)',
+      line: '　　〔会議を開くに至らなかった］',
+    },
+    {
+      name: 'OCR square brackets and historical つ (103005254X00819581014)',
+      line: '　［会議を開くに至らなかつた］',
+    },
+    {
+      name: 'traditional 會 variant',
+      line: '　〔會議を開くに至らなかった〕',
+    },
+  ])('captures verbatim unconvened_note for $name', ({ line }) => {
+    const item = '　第一　自由討議';
+    const header = `　議事日程　第一号\r\n　　午前十時開議\r\n${item}\r\n${lightRule}\r\n${line}\r\n`;
+    expect(extractAgenda(header)).toEqual(extracted([item], line));
+  });
+
+  it('keeps unconvened_note null when a 本日 list is present or the note is post-recess', () => {
+    const listed = '　政治的暴力行為防止法案（自民・民社両党提出）';
+    const recessed = `○本日の会議に付した案件\r\n${listed}\r\n${closingRule}\r\n　〔休憩後は会議を開くに至らなかった〕\r\n${closingRule}`;
+    expect(extractAgenda(recessed)).toEqual(extracted([listed], null));
+
+    const withListedAndExactNote = `○本日の会議に付した案件\r\n${listed}\r\n${closingRule}\r\n　　〔会議を開くに至らなかった〕`;
+    expect(extractAgenda(withListedAndExactNote)).toEqual(extracted([listed], null));
+
+    const scheduleOnlyRecessed = `　議事日程　第五〇号\r\n　第一　件\r\n${lightRule}\r\n　〔休憩後は会議を開くに至らなかった〕`;
+    expect(extractAgenda(scheduleOnlyRecessed)).toEqual(extracted(['　第一　件'], null));
+  });
+
+  it('keeps wrapped closing petition citations attached inside a 議事日程 petition section', () => {
+    const petition =
+      '　　　一　私鉄、バス等公共交通機関対策の確立\r\n　　　　　に関する請願（赤松勇君紹介）（\r\n　　　　　第一〇七二八号）';
+    const header = ['　議事日程　第五十六号', '　　　　請願日程', petition, lightRule].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted(['　　　　請願日程', petition]));
   });
 });
 
@@ -443,6 +579,12 @@ describe('extractAgenda without 議事日程 expansion', () => {
     expect(extractAgenda(header)).toEqual(extracted(items));
   });
 
+  it('keeps a standalone 第N号 bill entry separate from the preceding listed item', () => {
+    const items = ['　閉会中審査に関する件', '　　第一号議案', '　　第二号'];
+    const header = ['本日の会議に付した案件', ...items, closingRule].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted(items));
+  });
+
   it('ignores whitespace-only rows when locating listed entry boundaries', () => {
     const items = ['　　議長の選挙', '　　会期の件'];
     const header = ['本日の会議に付した案件', items[0], ' ', items[1], ' ', closingRule].join(
@@ -457,7 +599,140 @@ describe('extractAgenda without 議事日程 expansion', () => {
       '　関連資料',
       closingRule,
     ].join('\r\n');
-    expect(extractAgenda(header)).toEqual(notListed);
+    expect(extractAgenda(header)).toEqual(notListed());
+  });
+
+  it('joins wrapped fixed-width titles in Heisei public hearings and ordinary committee 本日 lists', () => {
+    const heiseiHearing = [
+      '　公職選挙法の一部を改正する法律案（内閣提出\r\n　第一号）',
+      '　政党助成法案（内閣提出第四号）',
+      '　政治腐敗を防止するための公職選挙法及び政治\r\n　資金規正法の一部を改正する法律案（河野洋平\r\n　君外十七名提出、衆法第六号）',
+      '　主要食糧の需給及び価格の安定に関する法律案\r\n　（内閣提出第一七号）',
+    ];
+    expect(
+      extractAgenda(
+        [
+          '平成五年十一月八日（月曜日）',
+          '本日の公聴会で意見を聞いた案件',
+          ...heiseiHearing,
+          closingRule,
+        ].join('\r\n'),
+      ),
+    ).toEqual(extracted(heiseiHearing));
+
+    // Reproduces 103404961X03719600519: ordinary committee 本日の会議に付した案件, 3 bills (3/5/3 lines).
+    const securityTreaty = [
+      '　日本国とアメリカ合衆国との間の相互協力及び\r\n　安全保障条約の締結について承認を求めるの件\r\n　（条約第一号）',
+      '　日本国とアメリカ合衆国との間の相互協力及び\r\n　安全保障条約第六条に基づく施設及び区域並び\r\n　に日本国における合衆国軍隊の地位に関する協\r\n　定の締結について承認を求めるの件（条約第二\r\n　号）',
+      '　日本国とアメリカ合衆国との間の相互協力及び\r\n　安全保障条約等の締結に伴う関係法令の整理に\r\n　関する法律案（内閣提出第六五号）',
+    ];
+    expect(
+      extractAgenda(
+        [
+          '昭和三十五年五月十九日（木曜日）',
+          '本日の会議に付した案件',
+          ...securityTreaty,
+          closingRule,
+        ].join('\r\n'),
+      ),
+    ).toEqual(extracted(securityTreaty));
+  });
+
+  it('keeps complete 21-char titles separate while joining parenthetical and particle continuations', () => {
+    // 107603830X00419751217: complete 21-char title ending in ） stays separate from next title.
+    const transport = [
+      '　陸運に関する件（地下鉄建設に関する問題等）',
+      '　海運に関する件（旅客定期航路事業に関する問\r\n　題）',
+    ];
+    expect(
+      extractAgenda(
+        [
+          '昭和五十年十二月十七日（水曜日）',
+          '本日の会議に付した案件',
+          ...transport,
+          closingRule,
+        ].join('\r\n'),
+      ),
+    ).toEqual(extracted(transport));
+
+    // 107604103X00719751216: 計算書 + new title stays separate, while 総計算書 + （… joins.
+    const audit = [
+      '　昭和四十八年度国税収納金整理資金受払計算書',
+      '　昭和四十八年度政府関係機関決算書',
+      '　昭和四十八年度国有財産無償貸付状況総計算書\r\n　（厚生省所管、医療金融公庫、環境衛生金融公\r\n　庫）',
+    ];
+    expect(
+      extractAgenda(
+        ['昭和五十年十二月十六日（火曜日）', '本日の会議に付した案件', ...audit, closingRule].join(
+          '\r\n',
+        ),
+      ),
+    ).toEqual(extracted(audit));
+
+    // 113904024X00419961205: wrapped title joins, while complete 21-char の件 stays separate.
+    const steering = [
+      '　国会議員の秘書の給与等に関する法律の一部を\r\n　改正する法律案起草の件',
+      '　国会職員の給与等に関する規程の一部改正の件',
+      '　本日の本会議の議事等に関する件',
+    ];
+    expect(
+      extractAgenda(
+        ['平成八年十二月五日（木曜日）', '本日の会議に付した案件', ...steering, closingRule].join(
+          '\r\n',
+        ),
+      ),
+    ).toEqual(extracted(steering));
+
+    // 113905254X00519961212: unwrapped section (> 29 chars) disables fixed-width joining.
+    const unwrapped = [
+      '　著作権法の一部を改正する法律案（内閣提出）',
+      '　農林中央金庫と信用農業協同組合連合会との合併等に関する法律案（内閣提出）及び農業協同組合法等の一部を改正する法律案（内閣提出）の趣旨説明及び質疑',
+    ];
+    expect(
+      extractAgenda(
+        [
+          '平成八年十二月十二日（木曜日）',
+          '○本日の会議に付した案件',
+          ...unwrapped,
+          '　　　　午後零時三分開議',
+        ].join('\r\n'),
+      ),
+    ).toEqual(extracted(unwrapped));
+
+    // Particle continuation after complete ending joins; unrelated starts after 法案/決算書/予算 stay separate.
+    const mixed = [
+      '　地方交付税法の一部を改正する特例法律案予算',
+      '　令和七年度一般会計予算',
+      '　国家公務員法の一部を改正する特例特別法律案\r\n　の施行期日を定める件',
+    ];
+    expect(extractAgenda(['本日の会議に付した案件', ...mixed, closingRule].join('\r\n'))).toEqual(
+      extracted(mixed),
+    );
+  });
+
+  it('ends a 本日 block at an opening line with a trailing period (113905254X00619961213)', () => {
+    const items = [
+      '　科学技術会議議員任命につき同意を求めるの件',
+      '　介護保険法案（内閣提出）、介護保険法施行法\r\n　案（内閣提出）及び医療法の一部を改正する法\r\n　律案（内閣提出）の趣旨説明及び質疑',
+    ];
+    const header = [
+      '平成八年十二月十三日（金曜日）',
+      '○本日の会議に付した案件',
+      ...items,
+      '　　　　午後一時四分開議。',
+      '○議長（伊藤宗一郎君）　これより会議を開きます。',
+    ].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted(items));
+  });
+
+  it('keeps wrapped closing petition citations attached in 本日 lists', () => {
+    // Reproduces 107604461X01019751223 and 107615061X00319751223.
+    const items = [
+      '　　一四　ＬＰガスと都市ガスとの流通秩序の確\r\n　　　　　立に関する請願（広瀬秀吉君紹介）（\r\n　　　　　第一〇九三号）',
+      '○公共料金値上げ反対に関する請願（第二一六三号）（\r\n　第二二三一号）（第四三五九号）',
+    ];
+    const header = ['本日の会議に付した案件', ...items, closingRule].join('\r\n');
+    expect(extractAgenda(header)).toEqual(extracted(items));
   });
 
   it('groups unmarked 本日 entries by their base indentation after a numbered schedule', () => {
@@ -502,7 +777,85 @@ describe('extractAgenda without 議事日程 expansion', () => {
     ['', 'header_unavailable'],
     ['○出席委員', 'not_listed'],
   ] as const)('reports %j as %s', (header, status) => {
-    expect(extractAgenda(header)).toEqual({ status, items: [], edited_by: null });
+    expect(extractAgenda(header)).toEqual({
+      status,
+      items: [],
+      edited_by: null,
+      unconvened_note: null,
+    });
+  });
+});
+
+describe('pageAgenda', () => {
+  it('pages extracted items, handles offset past end, and preserves unavailable metadata', () => {
+    const agenda = extractAgenda(
+      '○本日の会議に付した案件\r\n　一、甲案\r\n　二、乙案\r\n　三、丙案\r\n──',
+    );
+    expect(pageAgenda(agenda, 2, 0)).toMatchObject({
+      status: 'extracted',
+      items: ['　一、甲案', '　二、乙案'],
+      unconvened_note: null,
+      offset: 0,
+      total_items: 3,
+      returned: 2,
+      next_offset: 2,
+    });
+    expect(pageAgenda(agenda, 2, 2)).toMatchObject({
+      items: ['　三、丙案'],
+      unconvened_note: null,
+      offset: 2,
+      total_items: 3,
+      returned: 1,
+      next_offset: null,
+    });
+    expect(pageAgenda(agenda, 2, 5)).toMatchObject({
+      items: [],
+      unconvened_note: null,
+      offset: 5,
+      total_items: 3,
+      returned: 0,
+      next_offset: null,
+    });
+    expect(pageAgenda(agenda, 1, (item) => item.includes('乙案'))).toMatchObject({
+      items: ['　二、乙案'],
+      offset: 1,
+      next_offset: 2,
+    });
+    expect(pageAgenda(agenda, 1, (item) => item.includes('不存在'))).toMatchObject({
+      items: ['　一、甲案'],
+      offset: 0,
+      next_offset: 1,
+    });
+    const unavailable = extractAgenda(null);
+    expect(pageAgenda(unavailable, 10, 0)).toMatchObject({
+      status: 'header_unavailable',
+      items: [],
+      edited_by: null,
+      unconvened_note: null,
+      offset: 0,
+      total_items: null,
+      returned: 0,
+      next_offset: null,
+    });
+    const unconvened = extractAgenda(
+      '　議事日程　第一号\r\n　第一　甲案\r\n　第二　乙案\r\n──\r\n　　〔会議を開くに至らなかった〕',
+    );
+    expect(pageAgenda(unconvened, 1, 0)).toMatchObject({
+      offset: 0,
+      next_offset: 1,
+      unconvened_note: '　　〔会議を開くに至らなかった〕',
+    });
+    expect(pageAgenda(unconvened, 1, 1)).toMatchObject({
+      offset: 1,
+      next_offset: null,
+      unconvened_note: '　　〔会議を開くに至らなかった〕',
+    });
+    expect(pageAgenda(unconvened, 1, 10)).toMatchObject({
+      offset: 10,
+      returned: 0,
+      next_offset: null,
+      unconvened_note: '　　〔会議を開くに至らなかった〕',
+    });
   });
 });
 
@@ -599,6 +952,43 @@ describe('agenda extraction cost', { timeout: 0 }, () => {
         return {
           header: `昭和二十二年十月十六日（木曜日）\n${sections.text}${closingRule}`,
           items: sections.count * 2,
+        };
+      },
+    },
+    {
+      shape: 'one long unspaced schedule numeral line ending in a break',
+      build: (size: number) => ({
+        header: `　議事日程　第一号\n　第一　件\n　第${'一'.repeat(size)}あ\n──`,
+        items: 1,
+      }),
+    },
+    {
+      shape: 'one long wrapped closing-citation line ending in a break',
+      build: (size: number) => ({
+        header: `本日の会議に付した案件\n　一、請願（\n　　第${'一'.repeat(size)}号）\n──`,
+        items: 1,
+      }),
+    },
+    {
+      shape: 'breaks throughout with wrapped fixed-width titles and near-miss unconvened notes',
+      build: (size: number) => {
+        const wrapped = repeated(
+          '　国会議員の秘書の給与等に関する法律の一部を\r\n　改正する法律案起草の件\r\n　国会職員の給与等に関する規程の一部改正の件\r\n',
+          size,
+        );
+        return {
+          header: `本日の会議に付した案件\r\n${wrapped.text}${closingRule}\r\n　〔本日は会議を開くに至らなかった\r\n`,
+          items: wrapped.count * 2,
+        };
+      },
+    },
+    {
+      shape: 'breaks throughout with damaged schedule ordinals and wrapped petition citations',
+      build: (size: number) => {
+        const entries = repeated('　第一ニ　請願（\r\n　　第一〇九三号）\r\n', size);
+        return {
+          header: `　議事日程　第一号\r\n${entries.text}${closingRule}\r\n　　〔会議を開くに至らなかった〕`,
+          items: entries.count,
         };
       },
     },

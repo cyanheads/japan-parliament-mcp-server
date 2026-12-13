@@ -21,6 +21,49 @@ afterAll(() => {
   vi.useRealTimers();
 });
 
+async function settle<T>(operation: Promise<T>): Promise<T> {
+  await vi.advanceTimersByTimeAsync(3000);
+  return operation;
+}
+
+function counts(total = 1) {
+  return {
+    numberOfRecords: total,
+    numberOfReturn: total,
+    startRecord: 1,
+    nextRecordPosition: null,
+  };
+}
+
+function headerRow(issueID: string, speech: string | null) {
+  return {
+    speechID: `${issueID}_000`,
+    speechOrder: 0,
+    speech,
+    speechURL: `https://kokkai.ndl.go.jp/txt/${issueID}/0`,
+  };
+}
+
+function meetingRecord(fields: {
+  issueID: string;
+  session: number;
+  house: string;
+  meetingName: string;
+  issue: string;
+  date: string;
+}) {
+  return {
+    issueID: fields.issueID,
+    imageKind: '会議録',
+    session: fields.session,
+    nameOfHouse: fields.house,
+    nameOfMeeting: fields.meetingName,
+    issue: fields.issue,
+    date: fields.date,
+    meetingURL: `https://kokkai.ndl.go.jp/txt/${fields.issueID}`,
+  };
+}
+
 it.each([
   {
     name: 'a bill citation wrapped after the proposer',
@@ -102,48 +145,227 @@ it.each([
 ])(
   'returns $name through meeting lookup and search',
   async ({ issueID, session, house, meetingName, issue, date, header, items }) => {
-    const row = {
-      speechID: `${issueID}_000`,
-      speechOrder: 0,
-      speech: header.join('\r\n'),
-      speechURL: `https://kokkai.ndl.go.jp/txt/${issueID}/0`,
-    };
-    const meeting = {
-      issueID,
-      imageKind: '会議録',
-      session,
-      nameOfHouse: house,
-      nameOfMeeting: meetingName,
-      issue,
-      date,
-      meetingURL: `https://kokkai.ndl.go.jp/txt/${issueID}`,
-    };
-    const envelope = {
-      numberOfRecords: 1,
-      numberOfReturn: 1,
-      startRecord: 1,
-      nextRecordPosition: null,
-    };
+    const row = headerRow(issueID, header.join('\r\n'));
+    const meeting = meetingRecord({ issueID, session, house, meetingName, issue, date });
     const fetch = vi
       .fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(
-        Response.json({ ...envelope, meetingRecord: [{ ...meeting, speechRecord: [row] }] }),
+        Response.json({ ...counts(), meetingRecord: [{ ...meeting, speechRecord: [row] }] }),
       )
       .mockResolvedValueOnce(
-        Response.json({ ...envelope, speechRecord: [{ ...meeting, ...row }] }),
+        Response.json({ ...counts(), speechRecord: [{ ...meeting, ...row }] }),
       );
     vi.stubGlobal('fetch', fetch);
-    const agenda = { status: 'extracted', items, edited_by: 'japan-parliament-mcp-server' };
-    const pendingLookup = runToolContract(getMeetingTool, { issue_id: issueID, limit: 1 });
-    await vi.advanceTimersByTimeAsync(3000);
-    const lookup = await pendingLookup;
+    const agenda = {
+      status: 'extracted',
+      items,
+      edited_by: 'japan-parliament-mcp-server',
+      unconvened_note: null,
+    };
+    const lookup = await settle(runToolContract(getMeetingTool, { issue_id: issueID, limit: 1 }));
     expectSourceData(lookup);
     expect(lookup.structuredContent).toMatchObject({ agenda });
 
-    const pending = runToolContract(searchMeetingsTool, { meeting_name: meetingName });
-    await vi.advanceTimersByTimeAsync(3000);
-    const search = await pending;
+    const search = await settle(runToolContract(searchMeetingsTool, { meeting_name: meetingName }));
     expectSourceData(search);
     expect(search.structuredContent).toMatchObject({ records: [{ agenda }] });
   },
 );
+
+it('opens the keyword agenda window at offset 1 for 103404961X03719600519 wrapped committee bills', async () => {
+  const issueID = '103404961X03719600519';
+  const meetingName = '日米安全保障条約等特別委員会';
+  const items = [
+    '　日本国とアメリカ合衆国との間の相互協力及び\r\n　安全保障条約の締結について承認を求めるの件\r\n　（条約第一号）',
+    '　日本国とアメリカ合衆国との間の相互協力及び\r\n　安全保障条約第六条に基づく施設及び区域並び\r\n　に日本国における合衆国軍隊の地位に関する協\r\n　定の締結について承認を求めるの件（条約第二\r\n　号）',
+    '　日本国とアメリカ合衆国との間の相互協力及び\r\n　安全保障条約等の締結に伴う関係法令の整理に\r\n　関する法律案（内閣提出第六五号）',
+  ];
+  const row = headerRow(
+    issueID,
+    ['昭和三十五年五月十九日（木曜日）', '本日の会議に付した案件', ...items, rule].join('\r\n'),
+  );
+  const meeting = meetingRecord({
+    issueID,
+    session: 34,
+    house: '衆議院',
+    meetingName,
+    issue: '第37号',
+    date: '1960-05-19',
+  });
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ ...counts(), meetingRecord: [{ ...meeting, speechRecord: [row] }] }),
+    )
+    .mockResolvedValueOnce(Response.json({ ...counts(), speechRecord: [{ ...meeting, ...row }] }));
+  vi.stubGlobal('fetch', fetch);
+
+  const lookup = await settle(runToolContract(getMeetingTool, { issue_id: issueID, limit: 1 }));
+  expectSourceData(lookup);
+  expect(lookup.structuredContent).toMatchObject({
+    agenda: {
+      status: 'extracted',
+      items,
+      edited_by: 'japan-parliament-mcp-server',
+      unconvened_note: null,
+      offset: 0,
+      total_items: 3,
+      returned: 3,
+      next_offset: null,
+    },
+  });
+
+  const search = await settle(
+    runToolContract(searchMeetingsTool, {
+      meeting_name: meetingName,
+      keywords: '条約第二号',
+      session_from: 34,
+      agenda_limit: 1,
+    }),
+  );
+  expectSourceData(search);
+  expect(search.structuredContent).toMatchObject({
+    records: [
+      {
+        agenda: {
+          status: 'extracted',
+          items: [items[1]],
+          edited_by: 'japan-parliament-mcp-server',
+          unconvened_note: null,
+          offset: 1,
+          total_items: 3,
+          returned: 1,
+          next_offset: 2,
+        },
+      },
+    ],
+  });
+});
+
+it('carries agenda.unconvened_note on every page for unconvened sittings and null otherwise', async () => {
+  const unconvenedID = '107105254X06419730926';
+  const notListedID = '107105254X01719730323';
+  const recessedID = '103805254X05019610603';
+  const unavailableID = '107105254X09919730926';
+  const noteLine = '　　〔会議を開くに至らなかった〕';
+  const unconvenedHeader = [
+    '　議事日程　第五十六号',
+    '　第一　甲法案',
+    '　第二　乙法案',
+    rule,
+    noteLine,
+  ].join('\r\n');
+  const notListedHeader = ['　議事日程　第十七号', '　　午後二時　本会議', rule, noteLine].join(
+    '\r\n',
+  );
+  const recessedHeader = [
+    '○本日の会議に付した案件',
+    '　政治的暴力行為防止法案',
+    rule,
+    '　〔休憩後は会議を開くに至らなかった〕',
+  ].join('\r\n');
+  const makeMeeting = (issueID: string, date: string) =>
+    meetingRecord({
+      issueID,
+      session: 71,
+      house: '衆議院',
+      meetingName: '本会議',
+      issue: '第64号',
+      date,
+    });
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        ...counts(),
+        meetingRecord: [
+          {
+            ...makeMeeting(unconvenedID, '1973-09-26'),
+            speechRecord: [headerRow(unconvenedID, unconvenedHeader)],
+          },
+        ],
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        ...counts(4),
+        speechRecord: [
+          {
+            ...makeMeeting(unconvenedID, '1973-09-26'),
+            ...headerRow(unconvenedID, unconvenedHeader),
+          },
+          { ...makeMeeting(notListedID, '1973-03-23'), ...headerRow(notListedID, notListedHeader) },
+          { ...makeMeeting(recessedID, '1961-06-03'), ...headerRow(recessedID, recessedHeader) },
+          { ...makeMeeting(unavailableID, '1973-09-26'), ...headerRow(unavailableID, null) },
+        ],
+      }),
+    );
+  vi.stubGlobal('fetch', fetch);
+
+  const page0 = await settle(
+    runToolContract(getMeetingTool, {
+      issue_id: unconvenedID,
+      agenda_offset: 0,
+      agenda_limit: 1,
+    }),
+  );
+  expectSourceData(page0);
+  expect(page0.structuredContent).toMatchObject({
+    agenda: {
+      status: 'extracted',
+      items: ['　第一　甲法案'],
+      edited_by: 'japan-parliament-mcp-server',
+      unconvened_note: noteLine,
+      offset: 0,
+      total_items: 2,
+      returned: 1,
+      next_offset: 1,
+    },
+  });
+
+  // Cached meeting: later page and offset past end both carry the verbatim note with zero extra fetches.
+  const page1 = await runToolContract(getMeetingTool, {
+    issue_id: unconvenedID,
+    agenda_offset: 1,
+    agenda_limit: 1,
+  });
+  expectSourceData(page1);
+  expect(page1.structuredContent).toMatchObject({
+    agenda: {
+      items: ['　第二　乙法案'],
+      unconvened_note: noteLine,
+      offset: 1,
+      next_offset: null,
+    },
+  });
+
+  const pastEnd = await runToolContract(getMeetingTool, {
+    issue_id: unconvenedID,
+    agenda_offset: 10,
+    agenda_limit: 1,
+  });
+  expectSourceData(pastEnd);
+  expect(pastEnd.structuredContent).toMatchObject({
+    agenda: {
+      items: [],
+      unconvened_note: noteLine,
+      offset: 10,
+      returned: 0,
+      next_offset: null,
+    },
+  });
+
+  const search = await settle(runToolContract(searchMeetingsTool, { session_from: 71 }));
+  expectSourceData(search);
+  expect(search.structuredContent).toMatchObject({
+    records: [
+      { agenda: { status: 'extracted', unconvened_note: noteLine } },
+      { agenda: { status: 'not_listed', items: [], edited_by: null, unconvened_note: noteLine } },
+      { agenda: { status: 'extracted', unconvened_note: null } },
+      {
+        agenda: { status: 'header_unavailable', items: [], edited_by: null, unconvened_note: null },
+      },
+    ],
+  });
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

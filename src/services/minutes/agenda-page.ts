@@ -17,7 +17,7 @@ export const AgendaPageSchema = AgendaSchema.extend({
     .describe('Next agenda offset for jpparl_get_meeting, or null when no items follow.'),
 });
 
-/** Keep extraction status and attribution when a requested window has no items. */
+/** Keep extraction status, unconvened note, and attribution when a requested window has no items. */
 export function pageAgenda(
   agenda: z.infer<typeof AgendaSchema>,
   limit: number,
