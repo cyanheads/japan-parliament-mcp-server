@@ -1,6 +1,6 @@
 # japan-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-12-10 10:07:50
+Generated on: 2026-12-13 21:10:15
 
 ```text
 japan-parliament-mcp-server/
@@ -224,6 +224,7 @@ japan-parliament-mcp-server/
 ├── server.json
 ├── tsconfig.build.json
 ├── tsconfig.json
+├── tsconfig.scripts.json
 └── vitest.config.ts
 ```
 
