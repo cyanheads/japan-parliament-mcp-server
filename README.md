@@ -7,7 +7,7 @@
 
 <div align="center">
 
-[![Version](https://img.shields.io/badge/Version-0.3.2-blue.svg?style=flat-square)](./CHANGELOG.md) [![License](https://img.shields.io/badge/License-Apache%202.0-orange.svg?style=flat-square)](./LICENSE) [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/users/cyanheads/packages/container/package/japan-parliament-mcp-server) [![MCP SDK](https://img.shields.io/badge/MCP%20SDK-^2.4.0-green.svg?style=flat-square)](https://modelcontextprotocol.io/) [![npm](https://img.shields.io/npm/v/@cyanheads/japan-parliament-mcp-server?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@cyanheads/japan-parliament-mcp-server) [![TypeScript](https://img.shields.io/badge/TypeScript-^7.0.2-3178C6.svg?style=flat-square)](https://www.typescriptlang.org/) [![Bun](https://img.shields.io/badge/Bun-v1.4.4-blueviolet.svg?style=flat-square)](https://bun.sh/)
+[![Version](https://img.shields.io/badge/Version-0.3.2-blue.svg?style=flat-square)](./CHANGELOG.md) [![License](https://img.shields.io/badge/License-Apache%202.0-orange.svg?style=flat-square)](./LICENSE) [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/users/cyanheads/packages/container/package/japan-parliament-mcp-server) [![MCP SDK](https://img.shields.io/badge/MCP%20SDK-^2.5.0-green.svg?style=flat-square)](https://modelcontextprotocol.io/) [![npm](https://img.shields.io/npm/v/@cyanheads/japan-parliament-mcp-server?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@cyanheads/japan-parliament-mcp-server) [![TypeScript](https://img.shields.io/badge/TypeScript-^7.0.2-3178C6.svg?style=flat-square)](https://www.typescriptlang.org/) [![Bun](https://img.shields.io/badge/Bun-v1.4.4-blueviolet.svg?style=flat-square)](https://bun.sh/)
 
 </div>
 
@@ -53,14 +53,14 @@ Minutes of Japan's National Diet in the original Japanese, from the [National Di
 ### `jpparl_search_meetings` <sub>tool</sub>
 
 - Takes the filters, paging, and order of `jpparl_search_speeches`, without the speaker fields, `issue_id`, or `include_full_text`, and returns 25 records per page by default. `keywords` match the sitting header (meeting name, attendance, printed agenda) instead of speech text, and a call with no filters lists the newest sittings.
-- Each record carries the `issue_id` for `jpparl_get_meeting`, sitting metadata, and `agenda`, whose `status` is `extracted`, `not_listed`, or `header_unavailable`. The agenda comes from the printed business or public-hearing list and the `議事日程` entries it references. A header with only a `議事日程` supplies the schedule. Search shows 10 items per sitting by default. With keywords, the window starts at the first item matching all terms, or at the beginning when no item matches. When it is not `extracted`, follow `meeting_url` or `pdf_url`.
+- Each record carries the `issue_id` for `jpparl_get_meeting`, sitting metadata, and `agenda`, whose `status` is `extracted`, `not_listed`, or `header_unavailable`. The agenda comes from the printed business or public-hearing list and the `議事日程` entries it references. A header with only a `議事日程` supplies the schedule, and `agenda.unconvened_note` preserves any standalone bracketed non-convening line when no `本日の…` list is present. Search shows 10 items per sitting by default. With keywords, the window starts at the first item matching all terms, or at the beginning when no item matches. When it is not `extracted`, follow `meeting_url` or `pdf_url`.
 - Use `closing_only: true` to find recess sittings. NDL can omit the `closing` label even when a sitting took place during recess.
 
 ---
 
 ### `jpparl_get_meeting` <sub>tool</sub>
 
-- Pass an `issue_id` for a speaker outline, 50 rows per page by default. Each row carries `speech_id`, `speech_order`, speaker fields, and `character_count`. Add `include_text: true` for the original text, 10 rows by default. Both modes accept `limit` up to 100. To continue, pass `next_order` as `start_order` with the same issue, mode, and limit.
+- Pass an `issue_id` for a speaker outline, 50 rows per page by default. Each row carries `speech_id`, `speech_order`, speaker fields, `character_count`, and NDL's `record_created_at` and `record_updated_at` timestamps. Add `include_text: true` for the original text, 10 rows by default. Both modes accept `limit` up to 100. To continue, pass `next_order` as `start_order` with the same issue, mode, and limit.
 - Agenda items page independently of speeches. Set `agenda_limit` (default 50) and pass `agenda.next_offset` as `agenda_offset` to continue. Start at offset 0 for the full agenda in print order.
 - A `speech_id` opens a text page starting at that speech. To read the question before an answer, use its `issue_id`, set `include_text: true`, and start at an earlier speech order from the outline. Pass exactly one ID.
 - A well-formed ID with no matching record returns `found: false`, a `reason` (`meeting_not_found`, `speech_not_found`, `order_not_found`), and `guidance` for finding the sitting or speech order.
