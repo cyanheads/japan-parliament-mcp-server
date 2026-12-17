@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.3.4](changelog/0.3.x/0.3.4.md) — 2026-12-17
+
+Add speaker_label to speech rows and notices for spaced speaker and meeting names, fix agenda items that merged, split or returned not_listed, check text filters before they reach NDL, and match excerpts across punctuation and dashes.
+
 ## [0.3.3](changelog/0.3.x/0.3.3.md) — 2026-12-13
 
 Fix agenda schedule ordinals and wrapped titles, expose unconvened_note and meeting speech timestamps, reject positive-total empty NDL pages, and adopt mcp-ts-core 0.13.27.
