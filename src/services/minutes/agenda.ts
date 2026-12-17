@@ -4,21 +4,44 @@ import { z } from '@cyanheads/mcp-ts-core';
 
 const editor = 'japan-parliament-mcp-server';
 const numeral = '〇○零一二三四五六七八九十百千壱弐参拾0-9０-９';
-const meetingHeading = /^(?:[○●]\s*)?本日の[会會]議に[付附]した(?:案件|事件)\s*[:：]?$/u;
-const hearingHeading =
-  /^(?:[○●]\s*)?本日の公[聴聽][会會](?:で|において)意見を[聞聴聽開]いた(?:案件|事件|問題)?\s*[:：]?$/u;
-const scheduleHeading = new RegExp(`^(?:[○●]\\s*)?議事日程\\s*第[${numeral}]+[号號]$`, 'u');
-const rule = /^(?:[◇・\s]*[‐‑‒–—―−ーｰ─━═－-]){2,}[◇・\s]*$/u;
+/** The lines printed over a 本日 list, in modern characters; some headers drop the opening 本日の. */
+const listedHeadings = [
+  ...['案件', '事件', '件', '請願'].flatMap((noun) => [
+    `本日の会議に付した${noun}`,
+    `会議に付した${noun}`,
+  ]),
+  ...['案件', '事件', '問題', ''].flatMap((noun) => [
+    `本日の公聴会で意見を聞いた${noun}`,
+    `本日の公聴会において意見を聞いた${noun}`,
+  ]),
+];
+const longestHeading = Math.max(...listedHeadings.map((heading) => heading.length));
+// The first character of 議事日程 is sometimes misread (諸事日程).
+const scheduleHeading = new RegExp(`^(?:[○●〇]\\s*)?\\S事日程\\s*第[${numeral}]+[号號]$`, 'u');
+const dash = '‐‑‒–—―−ーｰ─━═－-';
+// The lookahead requires two dashes, so one flat run can match a rule of any length.
+const ruleRun = `(?=[◇・\\s]*[${dash}][◇・\\s]*[${dash}])[◇・\\s${dash}]+`;
+const rule = new RegExp(`^${ruleRun}$`, 'u');
+/** What can stand before a heading on its own line: a rule, a mark, or both. */
+const headingLead = new RegExp(`^(?:${ruleRun})?(?:[○●〇]\\s*)?`, 'u');
 const opening =
   /^(?:○\s*)?(?:午前|午後)\s*[〇零一二三四五六七八九十壱弐参拾0-9０-９]+\s*[時时](?:[〇零一二三四五六七八九十壱弐参拾0-9０-９\s]+分|\s*半)?\s*開[議会會]。?$/u;
+/** What follows a ○ printed for the zero of a wrapped number (第四 + ○号）), which is no mark. */
+const wrappedZero = `[${numeral}]*(?:[号號][）)]|$)`;
+/** The marks that open an entry at any indentation. */
+const entryMark = new RegExp(`^[○●](?!${wrappedZero})`, 'u');
+/** The marks an entry can carry. 〇 is also a digit, so it opens one only at the list's own margin. */
+const printedMark = new RegExp(`^[○●〇](?!${wrappedZero})`, 'u');
 const explicitEntry = new RegExp(
-  `^(?:○|日程\\s*第|第[${numeral}万]+[号號](?![）)])|(?:第\\s*)?[${numeral}万]+(?:[、．.)）]|\\s{1,}))`,
+  `^(?:[○●](?!${wrappedZero})|日程\\s*第|第[${numeral}万]+[号號](?![）)])|(?:第\\s*)?[${numeral}万]+(?:[、．.)）]|\\s{1,}))`,
   'u',
 );
 // Lines a 議事日程 prints before its first entry: its date, scheduled time, and bracketed notes.
 const scheduleDate = /^(?:明治|大正|昭和|平成|令和)[^年]*年[^日]*日(?:（.曜日）)?$/u;
 const scheduleTime = /^(?:午前|午後|正午)[^開本]*(?:開[議会會]|本会議)$/u;
 const note = /^〔[^〕]*〕$/u;
+/** Someone takes the chair, as in 〔委員長席に着く〕, so the sitting is under way. */
+const chairNote = /^〔[^〕]*席に着く〕$/u;
 // Standalone bracketed note recording that the sitting never convened (excludes post-recess notes).
 const unconvenedNote = /^[〔［](?:本日は)?[会會]議を開くに至らなか[っつ]た[〕］]$/u;
 // A 議事日程 that continues past a rule does so under a category heading, which may also open it.
@@ -38,9 +61,18 @@ const damagedScheduleNumber = new RegExp(`^節\\s*[${numeral}]+[\\s、．.)）]`
  */
 const barePetitionNumber =
   /^(?:[〇○一二三四五六七八九]{2,}(?:[ \t　]+(?=\S)|(?![〇○一二三四五六七八九]|[号號][）)]$)(?=\p{Script=Han}))|大[〇○一二三四五六七八九]{2}[ \t　]+(?=\S))/u;
-// Complete titles can land on the fixed 21/28-column edge without wrapping onto the next line.
-const completeTitleEnd = /(?:[）)]|の件|法律案|法案|計算書|決算書|について|予算)$/u;
-const titleContinuation = /^(?:[（(]|の|を|に|及び|並びに|等|について|に関する)/u;
+/**
+ * Complete titles can land on the fixed 21/28-column edge without wrapping onto the next line. Each
+ * ending is the whole phrase that closes a title: a bare 件, 選挙, or 報告 also ends a line cut inside
+ * 外二件, 公職選挙法, or 報告書.
+ */
+const completeTitleEnd =
+  /(?:[）)〕]|の件|する事?件|の(?:選挙|報告|演説|動議)|追悼演説|質疑|法律案|法案|計算書|決算書|について|予算)$/u;
+// 承認を求めるの件 follows …について, and 起草の件 follows …法律案, across the same edge.
+const titleContinuation =
+  /^(?:[（(]|の|を|に|及び|並びに|等|について|に関する|承認を求める|起草(?:の件|に関する))/u;
+const openingBrackets = '（(〔';
+const bracket = /[（(〔）)〕]/gu;
 const maxPrefixDigits = 16;
 // An agenda entry that names one 日程 number before its title stands for that 議事日程 entry.
 const namedSchedule = new RegExp(`^(?:[一１1][、，,．.]\\s*)?日程\\s*第\\s*([${numeral}]+)`, 'u');
@@ -195,28 +227,86 @@ export function extractAgenda(text: string | null | undefined): z.infer<typeof A
   };
 }
 
-/** The consecutive 本日 lists have separate entry indentation and share schedule references. */
+/**
+ * The consecutive 本日 lists have separate entry indentation and share schedule references. A rule
+ * ends them, except one printed between a heading and its first entry.
+ */
 function readListed(lines: Line[]): Entry[] | undefined {
   const sections: Line[][] = [];
   let section: Line[] | undefined;
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     const { trimmed } = line;
-    if (section && (rule.test(trimmed) || opening.test(trimmed) || scheduleHeading.test(trimmed))) {
-      break;
-    }
-    if (isListedHeading(trimmed)) {
-      section = [];
-      sections.push(section);
+    if (trimmed === '') continue;
+    if (section && rule.test(trimmed)) {
+      if (section.length > 0) break;
+      // Other text under the rule, such as a notice of 委員の異動, is no agenda.
+      const next = nextPrinted(lines, index + 1);
+      if (!explicitEntry.test(next) && !printedMark.test(next)) break;
       continue;
     }
-    if (trimmed !== '') section?.push(line);
+    if (section && [opening, chairNote, scheduleHeading].some((shape) => shape.test(trimmed))) {
+      break;
+    }
+    const heading = headingLength(trimmed);
+    if (heading === undefined) {
+      section?.push(line);
+      continue;
+    }
+    section = [];
+    sections.push(section);
+    if (heading < trimmed.length) {
+      section.push({
+        start: line.start + line.indentation + heading,
+        end: line.end,
+        indentation: 0,
+        trimmed: trimmed.slice(heading),
+      });
+    }
   }
   if (sections.length === 0) return;
   return sections.flatMap((rows) => segment(rows, 'listed'));
 }
 
-function isListedHeading(line: string): boolean {
-  return meetingHeading.test(line) || hearingHeading.test(line);
+/** Text of the first line at or after `index` that is not blank, or '' when there is none. */
+function nextPrinted(lines: Line[], index: number): string {
+  let next = index;
+  while (lines[next]?.trimmed === '') next += 1;
+  return lines[next]?.trimmed ?? '';
+}
+
+/**
+ * Length of the 本日 heading that `line` prints, or undefined when it prints none. A heading takes the
+ * whole line, with any rule or mark before it and punctuation after it, unless its first ○ entry
+ * follows on the same line.
+ */
+function headingLength(line: string): number | undefined {
+  const lead = line.length - line.replace(headingLead, '').length;
+  const entry = line.slice(lead).search(/[○●]/u);
+  const end = entry === -1 ? line.length : lead + entry;
+  // Longer text is no heading, however it is spaced, and comparing it would cost its length.
+  if (end - lead > 2 * longestHeading) return;
+  const printed = line
+    .slice(lead, end)
+    .replace(/\s*[:：、。]?\s*$/u, '')
+    .replaceAll('會', '会')
+    .replaceAll('附', '付')
+    .replaceAll('聽', '聴');
+  return listedHeadings.some((heading) => prints(printed, heading)) ? end : undefined;
+}
+
+/**
+ * Whether `line` prints `heading`, allowing for one misreading: up to two adjacent characters replaced
+ * (全般 for 会議), or one character missing or added (付託した for 付した).
+ */
+function prints(line: string, heading: string): boolean {
+  const difference = Math.abs(line.length - heading.length);
+  if (difference > 1) return false;
+  const shorter = Math.min(line.length, heading.length);
+  let start = 0;
+  while (start < shorter && line[start] === heading[start]) start += 1;
+  let end = 0;
+  while (end < shorter - start && line.at(-1 - end) === heading.at(-1 - end)) end += 1;
+  return shorter - start - end <= (difference === 0 ? 2 : 0);
 }
 
 /**
@@ -233,7 +323,7 @@ function readSchedule(lines: Line[]): Line[][] {
   let run: Line[] = [];
   for (const [offset, line] of block.entries()) {
     const { trimmed } = line;
-    if (isListedHeading(trimmed) || scheduleHeading.test(trimmed)) break;
+    if (headingLength(trimmed) !== undefined || scheduleHeading.test(trimmed)) break;
     if (trimmed === '') continue;
     if (runs.length === 0 && run.length === 0) {
       if (category.test(trimmed) || matchScheduleEntry(trimmed) !== undefined) {
@@ -247,10 +337,7 @@ function readSchedule(lines: Line[]): Line[][] {
     }
     if (opening.test(trimmed)) break;
     if (rule.test(trimmed)) {
-      // Scanning forward from the rule keeps the lookahead within the blank lines it skips.
-      let next = offset + 1;
-      while (block[next]?.trimmed === '') next += 1;
-      if (!category.test(block[next]?.trimmed ?? '')) break;
+      if (!category.test(nextPrinted(block, offset + 1))) break;
       runs.push(run);
       run = [];
       continue;
@@ -328,7 +415,36 @@ function fillsColumn(previous: Line, next: Line): boolean {
   return true;
 }
 
-/** The 本日 list can be unnumbered, so it also starts entries at its base indentation. */
+/**
+ * For each row, whether the next bracket, on that row or a later one, closes. One backward pass
+ * answers it for every row.
+ */
+function closesNext(rows: Line[]): boolean[] {
+  const closes: boolean[] = [];
+  let next = false;
+  for (const { trimmed } of rows.toReversed()) {
+    const at = trimmed.search(bracket);
+    if (at !== -1) next = !openingBrackets.includes(trimmed.charAt(at));
+    closes.push(next);
+  }
+  return closes.reverse();
+}
+
+/** Brackets still open after `line`, given the number open before it. */
+function openAfter(line: string, open: number): number {
+  let depth = open;
+  for (const [printed] of line.matchAll(bracket)) {
+    depth = openingBrackets.includes(printed) ? depth + 1 : Math.max(0, depth - 1);
+  }
+  return depth;
+}
+
+/**
+ * Group rows into entries. A row inside the current entry's open bracket continues it unless the row
+ * carries an entry mark. Otherwise a printed number or mark starts an entry. The 本日 list can be
+ * unnumbered, so there a row at the base indentation starts one too, except where it wraps a title:
+ * an unmarked row at a marked entry's own margin, or the rest of a title that filled the column.
+ */
 function segment(rows: Line[], block: 'schedule' | 'listed'): Entry[] {
   const baseIndentation =
     block === 'listed'
@@ -336,31 +452,41 @@ function segment(rows: Line[], block: 'schedule' | 'listed'): Entry[] {
       : undefined;
   const fixedColumn =
     block === 'listed' && rows.every((row) => row.trimmed.replace(/、$/u, '').length <= 29);
+  const closes = closesNext(rows);
   const entries: Entry[] = [];
   let entryIndentation: number | undefined;
+  let entryMarked = false;
+  let openBrackets = 0;
   let previous: Line | undefined;
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
     const current = entries.at(-1);
     let matched: { number: number | undefined } | undefined;
     let startsEntry: boolean;
-    if (block === 'schedule') {
+    if (openBrackets > 0 && closes[index] && !entryMark.test(row.trimmed)) {
+      startsEntry = false;
+    } else if (block === 'schedule') {
       matched = matchScheduleEntry(row.trimmed, current?.number);
       startsEntry =
         matched !== undefined ||
         (row.indentation === entryIndentation && barePetitionNumber.test(row.trimmed));
     } else if (explicitEntry.test(row.trimmed)) {
       startsEntry = true;
+    } else if (row.indentation !== baseIndentation) {
+      startsEntry = false;
+    } else if (entryMarked && row.indentation === entryIndentation) {
+      startsEntry = printedMark.test(row.trimmed);
     } else {
-      startsEntry =
-        row.indentation === baseIndentation &&
-        !(fixedColumn && previous !== undefined && fillsColumn(previous, row));
+      startsEntry = !(fixedColumn && previous !== undefined && fillsColumn(previous, row));
     }
     previous = row;
     if (current && !startsEntry) {
       current.end = row.end;
+      openBrackets = openAfter(row.trimmed, openBrackets);
       continue;
     }
     entryIndentation = row.indentation;
+    entryMarked = printedMark.test(row.trimmed);
+    openBrackets = openAfter(row.trimmed, 0);
     entries.push({
       start: row.start,
       end: row.end,

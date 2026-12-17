@@ -786,6 +786,516 @@ describe('extractAgenda without 議事日程 expansion', () => {
   });
 });
 
+/** A header that prints `items` under `title`, each item with its own line breaks, up to a rule. */
+function listing(title: string, items: string[]) {
+  return ['昭和四十一年六月二十四日（金曜日）', title, ...items, closingRule].join('\r\n');
+}
+
+describe('本日 list headings', () => {
+  const petitions = [
+    '　一　広美町に特定郵便局設置の請願（山本猛夫\r\n　　　君紹介）（第四一七四号）',
+    '　二　下川崎郵便局に集配事務開始の請願（大内\r\n　　　一郎君紹介）（第四一九五号）',
+  ];
+  const bill = '○郵便貯金法の一部を改正する法律案（内閣提\r\n　出、衆議院送付）';
+
+  it.each([
+    ['a petition list (101305256X02319520729)', '本日の会議に付した請願', petitions],
+    [
+      'a trailing 、 (112615007X01319930602)',
+      '　　本日の会議に付した案件、',
+      [
+        '○農業経営基盤の強化のための関係法律の整備に\r\n　関する法律案（内閣提出、衆議院送付）',
+        '○農業機械化促進法の一部を改正する法律案（内\r\n　閣提出、衆議院送付）',
+      ],
+    ],
+    [
+      'a trailing 、 after 事件 (100504461X02619490720)',
+      '本日の会議に付した事件、',
+      ['　石炭に関する件', '　纎維に関する件'],
+    ],
+    [
+      'a trailing 。 (113215254X02419950519)',
+      '○本日の会議に付した案件。',
+      ['　一、予算委員長坂野重信君解任決議案（永野茂\r\n　　門君発議）（委員会審査省略要求事件）'],
+    ],
+    [
+      'a rule run directly before it (109404629X03219810603)',
+      '　　　　―――――――――――――本日の会議に付した案件',
+      ['　閉会中審査に関する件'],
+    ],
+    [
+      'a rule run before a marked heading',
+      '　　　　━━━━━━━○本日の会議に付した案件',
+      ['　閉会中審査に関する件'],
+    ],
+    [
+      'the ideographic zero as its mark (109615254X01919820528)',
+      '　〇本日の会議に付した案件',
+      ['　　一、請暇の件'],
+    ],
+    [
+      'the bare noun 件 (100504267X01819490711)',
+      '本日の会議に付した件',
+      ['　國鉄労組中央委員会の実力行使決議件'],
+    ],
+    [
+      'one misread character in 会議 (100104390X06719471202)',
+      '本日の會義に付した事件',
+      ['　副檢事の任命資格の特例に關する法律案（内閣\r\n　提出）（第一一四號）'],
+    ],
+    [
+      'one misread character in 付した (106114339X00919690709)',
+      '　　本日の会議に対した案件',
+      ['○派遣委員の報告'],
+    ],
+    [
+      'one misread particle (100214449X00319480704)',
+      '　　本日の会議の付した事件',
+      ['○輸出品取締法案（内閣提出、衆議院\r\n　送付）'],
+    ],
+    [
+      'one misread character after 本日 (100514598X01419490806)',
+      '　　本日に会議に付した事件',
+      ['○選挙法改正に関する調査の件', '○小委員会設置の件'],
+    ],
+    [
+      'one misread character in した (104604780X00119640625)',
+      '本日の会議に付しに案件',
+      ['　理事の補欠選任', '　閉会中審査に関する件'],
+    ],
+    [
+      'one misread character in 案件 (103404727X00119600510)',
+      '本日の会議に付した秦件',
+      ['　道路交通法案（内閣提出第五八号）（参議院送付）'],
+    ],
+    [
+      '条件 for 案件 (108004410X02019770519)',
+      '本日の会議に付した条件',
+      ['　健康保険法及び船員保険法の一部を改正する法\r\n　律案（内閣提出第三五号）'],
+    ],
+    [
+      '付託した for 付した (100214024X06219480704)',
+      '　　本日の会議に付託した事件',
+      ['○議席並び控室の変更に関する件'],
+    ],
+    [
+      '全般 for 会議 (102404219X03419560602)',
+      '本日の全般に付した案件',
+      ['　委員長辞任の件', '　委員長の互選'],
+    ],
+    [
+      'a dropped character (104014889X02719620427)',
+      '　　本の会議に付した案件',
+      ['○恩給法等の一部を改正する法律案\r\n　（内閣提出、衆議院送付）'],
+    ],
+    ['a dropped 本日の (103105040X00219590331)', '会議に付した案件', ['　農業法人に関する件']],
+    [
+      'its own line break (104004461X03719620427)',
+      '本日の会\r\n　議に付した案件',
+      [
+        '　商店街における事業者等の組織に関する法律案\r\n　（首藤新八君外四十四名提出、衆法第三九号）',
+        '　商店街組合法案（松平忠久君外二十八名提出、\r\n　第三十九回国会衆法第一三号）の撤回に関する\r\n　件',
+      ],
+    ],
+    [
+      'a trailing 、 on a hearing heading',
+      '本日の公聴会で意見を聞いた案件、',
+      ['　農業基本法案について'],
+    ],
+    [
+      'a rule run before a hearing heading',
+      '　　　　—————————本日の公聽会で意見を聽いた事件',
+      ['　農業基本法案について'],
+    ],
+  ])('reads a list whose heading has %s', (_, title, items) => {
+    expect(extractAgenda(listing(title, items))).toEqual(extracted(items));
+  });
+
+  it('reads the list, not the 議事日程 alone, under a misread heading', () => {
+    // 109615254X01919820528 marks its heading with 〇.
+    const header = `○議事日程　第十九号\r\n　第一　甲決議案\r\n${heavyRule}\r\n　〇本日の会議に付した案件\r\n　　一、請暇の件\r\n　　以下　議事日程のとおり\r\n${closingRule}`;
+    expect(extractAgenda(header)).toEqual(
+      extracted(['　　一、請暇の件', '　　以下　議事日程のとおり', '　第一　甲決議案']),
+    );
+  });
+
+  it('resolves 議事日程のとおり against a schedule heading with a misread first character', () => {
+    // 112915254X01919940606 prints 諸事日程.
+    const header = `○諸事日程　第十八号\r\n　　平成六年六月六日\r\n　　　正午開議\r\n　第一　甲条約\r\n　第二　乙条約\r\n${heavyRule}\r\n○本日の会議に付した案件\r\n　一、請暇の件\r\n　以下　議事日程のとおり\r\n${closingRule}`;
+    expect(extractAgenda(header)).toEqual(
+      extracted(['　一、請暇の件', '　以下　議事日程のとおり', '　第一　甲条約', '　第二　乙条約']),
+    );
+  });
+
+  it('starts the list with a ○ item printed on the heading line', () => {
+    // 101514793X01719530309 prints its first item there.
+    const header = `　　本日の会議に付した事件○通商及び産業一般に関する調査の件\r\n\r\n　（株式買占問題に関する件）\r\n○小委員会設置の件\r\n${closingRule}`;
+    expect(extractAgenda(header)).toEqual(
+      extracted([
+        '○通商及び産業一般に関する調査の件\r\n\r\n　（株式買占問題に関する件）',
+        '○小委員会設置の件',
+      ]),
+    );
+  });
+
+  it('skips a rule directly under the heading when an explicit entry follows it', () => {
+    // 112614816X00919930520 and 100214041X00819480704.
+    const rule = '　　　　—————————————';
+    expect(
+      extractAgenda(`　　本日の会議に付した案件\r\n${rule}\r\n\r\n${bill}\r\n${rule}\r\n○対象外`),
+    ).toEqual(extracted([bill]));
+    expect(
+      extractAgenda(
+        `本日の公聴会で意見を聞いた案件\r\n${rule}\r\n${petitions.join('\r\n')}\r\n${rule}`,
+      ),
+    ).toEqual(extracted(petitions));
+  });
+
+  it.each([
+    ['unmarked text', '　　　委員の異動\r\n　五月二十日　補欠として甲君'],
+    ['a dated notice', '五月二十日\r\n　　　委員の異動'],
+    ['a second rule', `${closingRule}\r\n○派遣委員の報告`],
+    ['nothing', ''],
+  ])('lists nothing under a heading followed by a rule and %s', (_, after) => {
+    expect(extractAgenda(`本日の会議に付した案件\r\n${closingRule}\r\n${after}`)).toEqual(
+      notListed(),
+    );
+  });
+
+  it('ends the list where someone takes the chair, and keeps bracketed categories', () => {
+    expect(
+      extractAgenda(
+        '本日の会議に付した案件\r\n　道路交通法案（内閣提出第五八号）（参議院送付）\r\n〔飯塚地方行政委員長代理、委員長席に着く〕',
+      ).items,
+    ).toEqual(['　道路交通法案（内閣提出第五八号）（参議院送付）']);
+    expect(
+      extractAgenda('本日の会議に付した案件\r\n　昭和五十年度決算\r\n　〔総理府所管（防衛庁）〕')
+        .items,
+    ).toEqual(['　昭和五十年度決算', '　〔総理府所管（防衛庁）〕']);
+  });
+
+  it('ends the list at a rule after its first entry, whatever follows', () => {
+    const header = `本日の会議に付した案件\r\n${petitions[0]}\r\n${closingRule}\r\n${petitions[1]}`;
+    expect(extractAgenda(header)).toEqual(extracted([petitions[0] as string]));
+  });
+
+  it.each([
+    '本日の本会議の件',
+    '本日の本会議の議事等に関する件',
+    '本日の会議に関する件',
+    '本日の会議に出席した件',
+    '本日の会議に付した案件海外経済協力基金法',
+    '本日の会議に付した案件は次のとおり',
+    '次の資料は本日の会議に付した案件○甲を含む。',
+    '　○本日の公聴会で意見を聞いた案件の報告',
+  ])('does not read %j as a heading', (line) => {
+    expect(extractAgenda(`${line}\r\n　関連資料\r\n${closingRule}`)).toEqual(notListed());
+    const items = ['　会期の件', `　${line.trim().replace(/^○/u, '')}`, '　議員辞職の件'];
+    expect(extractAgenda(listing('本日の会議に付した案件', items))).toEqual(extracted(items));
+  });
+});
+
+describe('titles that fill the printed column', () => {
+  it.each([
+    [
+      '…に関する件 (121104024X03020230525)',
+      ['　懲罰委員会に付するの動議の取扱いに関する件', '　本日の本会議の議事等に関する件'],
+    ],
+    [
+      '…に関する事件 (100205052X04119480703)',
+      ['　佐世保地区における隠退藏物資等に関する事件', '　小委員補欠選任に関する件'],
+    ],
+    [
+      '…の選挙 (114305254X00119980730)',
+      [
+        '　内閣総理大臣の指名',
+        '　内閣総理大臣の指名両院協議会協議委員の選挙',
+        '　内閣総理大臣の指名両院協議会協議委員議長の報告',
+      ],
+    ],
+    [
+      '追悼演説 (105905254X00219680802)',
+      [
+        '　中村重光君の故議員馬場元治君に対する追悼演\r\n　　説',
+        '　稲富稜人君の故議員山崎巖君に対する追悼演説',
+        '　吉田泰造君の故議員和爾俊二郎君に対する追悼\r\n　　演説',
+      ],
+    ],
+    [
+      'に質疑 (102404024X05719560530)',
+      ['　各種委員の任命等について内閣官房長官に質疑', '　本日の本会議の議事等に関する件'],
+    ],
+    [
+      'の報告',
+      ['　国家公務員の給与等に関する人事院総裁の報告', '　本日の本会議の議事等に関する件'],
+    ],
+    ['の演説', ['　平成十年度補正予算についての大蔵大臣の演説', '　議員辞職の件']],
+    ['の動議', ['　議事進行の都合により暫時休憩すべしとの動議', '　議員辞職の件']],
+    [
+      'a bracketed note ending in 〕 (110804103X00119870402)',
+      [
+        '　昭和五十九年度国有財産無償貸付状況総計算書',
+        '　〔総理府所管（経済企画庁）、通商産業省所管\r\n　、中小企業金融公庫、中小企業信用保険公庫〕',
+        '　昭和五十九年度一般会計歳入歳出決算',
+      ],
+    ],
+  ])('keeps a complete title ending in %s apart from the next item', (_, items) => {
+    expect(extractAgenda(listing('本日の会議に付した案件', items))).toEqual(extracted(items));
+  });
+
+  it.each([
+    [
+      'a count before 件 (112604024X03219930608)',
+      [
+        '　議案通知書及び返付議案受領の件',
+        '　平成五年度一般会計補正予算（第１号）外二件\r\n　両院協議会協議委員の選挙の件',
+        '　平成五年度一般会計補正予算（第１号）外二件\r\n　両院協議会協議委員議長の本会議における報告\r\n　に関する件',
+        '　国家公務員任命につき同意を求めるの件',
+      ],
+    ],
+    [
+      'ほか一件 and 他一件',
+      [
+        '　平成十五年度一般会計補正予算第１号ほか一件\r\n　両院協議会協議委員の選挙の件',
+        '　平成五年度一般会計補正予算（第１号）他一件\r\n　両院協議会協議委員の選挙の件',
+      ],
+    ],
+    [
+      'a 事件 inside the title (112604024X02619930513)',
+      [
+        '　河野国務大臣の「我が国文民警察要員死傷事件\r\n　と要員の安全対策等一についての発言及びこれ\r\n　た対する質疑に関する件',
+        '　本日の本会議の議事等に関する件',
+      ],
+    ],
+    [
+      'a compound cut after 公職選挙, 調査報告 or 人件',
+      [
+        '　地方公共団体の議会の議員等に関する公職選挙\r\n　法の一部を改正する法律案',
+        '　災害地における農業被害に関する現地調査報告\r\n　書の件',
+        '　昭和二十三年度における国家公務員に係る人件\r\n　費の支出に関する件',
+      ],
+    ],
+    [
+      '…について before 承認を求めるの件 (107703968X01019760519)',
+      [
+        '　国際通貨基金協定の第二次改正の受諾について\r\n　承認を求めるの件（条約第一〇号）',
+        '　国際連合大学本部に関する国際連合と日本国と\r\n　の間の協定の締結について承認を求めるの件（\r\n　条約第一二号）',
+      ],
+    ],
+    [
+      '…法案 before 起草の件 (107105032X00519730911)',
+      [
+        '　水銀等による水産動植物の汚染に係る被害漁業\r\n　者等に対する資金の融通に関する特別措置法案\r\n　起草の件',
+        '　訴訟費用等臨時措置法の一部を改正する法律案\r\n　起草に関する件',
+      ],
+    ],
+  ])('keeps a title wrapped at %s in one item', (_, items) => {
+    expect(extractAgenda(listing('本日の会議に付した案件', items))).toEqual(extracted(items));
+  });
+});
+
+describe('items with a line break inside a bracket', () => {
+  it.each([
+    [
+      'a wrapped petition number (120413950X01820210616)',
+      [
+        '○軍備増強計画の中止に関する請願（第八四号外\r\n　一三件）',
+        '○戦争法（安保法制）の即時廃止に関する請願（\r\n　第二九三号外一件）',
+        '○国内農業を衰退させ、食料自給率を低下させる\r\n　自由貿易協定を締結しないことに関する請願（\r\n　第四三七号外二二件）',
+        '○継続調査要求に関する件',
+      ],
+    ],
+    [
+      'a 20-character line (104604410X06119640930)',
+      [
+        '　厚生関係の基本施策に関する件（医療費問題\r\n　等）',
+        '　労働関係の基本施策に関する件（公労協問題）',
+      ],
+    ],
+    [
+      'a wrapped proposer (105104889X05019660624)',
+      [
+        '　参考人出頭要求に関する件',
+        '　中小企業省設置法案（中村重光君外十八名提\r\n　出、衆法第二〇号）',
+        '　防衛庁設置法及び自衛隊法の一部を改正する法\r\n　律案（内閣提出第一五号）',
+      ],
+    ],
+    [
+      'the closing parenthesis two lines down',
+      [
+        '　漁業に関する件（日本海における\r\n　漁業協定の締結交渉\r\n　の経過）',
+        '　新産業都市建設促進法案（内閣提出\r\n　第五五号）',
+      ],
+    ],
+    [
+      'a parenthesis nested in an open one',
+      [
+        '　漁業に関する件（日韓漁業交渉（専門家会議\r\n　を含む。）の経過\r\n　等）',
+        '　林業に関する件',
+      ],
+    ],
+    [
+      'a half-width parenthesis',
+      ['　道路の整備に関する件(第一四\r\n　二号)', '　港湾の整備に関する件'],
+    ],
+    [
+      '○ printed for the zero of a wrapped number (102804889X03019580417)',
+      [
+        '　内閣法の一部を改正する法律案（内閣提出第四\r\n　○号）',
+        '　行政機関職員定員法の一部を改正する法律案（\r\n　内閣提出第八〇号）',
+      ],
+    ],
+    [
+      '○ alone on its line for that zero',
+      [
+        '　一　国立公園に関する請願（第一一\r\n　　　○\r\n　　　二号）',
+        '　二　温泉に関する請願（第一一三号）',
+      ],
+    ],
+    [
+      'a break after words that end a title elsewhere (114004219X00619970528)',
+      [
+        '　公職選挙法改正に関する件（衆議院議員の選挙\r\n　制度のあり方）',
+        '　参考人出頭要求に関する件',
+      ],
+    ],
+    [
+      '〇 as a digit at the margin',
+      ['　競技大会の準備に関する件（二〇二\r\n　〇年の開催）', '　文化財保護に関する件'],
+    ],
+    [
+      '〔…〕 around the lines (113604119X00119960530)',
+      [
+        '　平成五年度国有財産無償貸付状況総計算書',
+        '　〔総理府（科学技術庁）、農林水産省所管、農\r\n　林\r\n　漁業金融公庫、通商産業省所管、中小企業金融\r\n　公庫及び中小企業信用保険公庫〕',
+      ],
+    ],
+  ])('keeps %s with its item', (_, items) => {
+    expect(extractAgenda(listing('本日の会議に付した案件', items))).toEqual(extracted(items));
+  });
+
+  it('keeps a wrapped petition number with its 議事日程 entry', () => {
+    const entries = [
+      '　第一　戦争法の即時廃止に関する請願（\r\n　　第二九三号外一件）',
+      '　第二　自由貿易協定に関する請願（第四三\r\n　七号外二件）',
+      '　第三　乙法案',
+    ];
+    const header = `　議事日程　第一号\r\n${entries.join('\r\n')}\r\n${closingRule}`;
+    expect(extractAgenda(header)).toEqual(extracted(entries));
+    // Numbers still resolve: 日程第二 is the second entry, not a wrapped citation.
+    const pointer = '　一、日程第二';
+    expect(
+      extractAgenda(`${header}\r\n○本日の会議に付した案件\r\n${pointer}\r\n${closingRule}`),
+    ).toEqual(extracted([pointer, entries[1] as string]));
+  });
+
+  it.each([
+    [
+      'an unclosed （ before a line whose next bracket opens',
+      [
+        '　熱供給事業法案（内閣提出第八二号',
+        '　通商産業の基本施策に関する件',
+        '　鉱工業に関する件（鉱山の保安）',
+      ],
+    ],
+    [
+      'an unclosed （ with no bracket after it',
+      ['　熱供給事業法案（内閣提出第八二号', '　通商産業の基本施策に関する件'],
+    ],
+    [
+      'a stray ） with nothing open',
+      ['　熱供給事業法案', '　通商産業の基本施策に関する件）', '　鉱工業に関する件）'],
+    ],
+    [
+      'an unclosed （ before ○ and ● lines',
+      ['○甲に関する件（乙', '○丙に関する件）', '●丁に関する件）', '　　●戊に関する件'],
+    ],
+    [
+      'an unclosed （ from an earlier item',
+      ['○甲に関する件（乙', '○丙に関する件', '　　一、丁に関する件）'],
+    ],
+  ])('starts the next item after %s', (_, items) => {
+    expect(extractAgenda(listing('本日の会議に付した案件', items))).toEqual(extracted(items));
+  });
+
+  it('starts the next 議事日程 entry after an unclosed （', () => {
+    const entries = [
+      '　第一　甲法案（内閣提出',
+      '　第二　乙法案',
+      '　（物価問題等に関する特別委員会）',
+      '○丙法案（参議院送付',
+      '●丁法案）',
+    ];
+    const header = `　議事日程　第一号\r\n${entries.join('\r\n')}\r\n${closingRule}`;
+    expect(extractAgenda(header)).toEqual(extracted(entries));
+  });
+});
+
+describe('lists whose items carry a mark', () => {
+  it.each([
+    [
+      'a wrapped title (109414204X00919810603)',
+      [
+        '○公害及び環境保全並びに交通安全対策樹立に関\r\nする調査\r\n　（公害及び環境保全対策に関する件）',
+      ],
+    ],
+    [
+      'a wrapped petition among others (101314988X05819520728)',
+      [
+        '○積雪寒冷単作地帯振興対策事業促進\r\n　に関する請願（第三二八〇号）',
+        '○湿田単作坪域の農業改良促進に関す\r\nる保複法制定の請願（第三一六九号）',
+        '○積雪寒冷単作地帯振興臨時措置法に\r\n　基く国庫補助増額の請願（第三一九\r\n　〇号）',
+      ],
+    ],
+    [
+      'several wrapped lines (109114103X00919800414)',
+      [
+        '○昭和五十一年度一般会計歳入歳出決算、昭和五\r\n十一年度特別会計歳入歳出決算、昭和五十一年\r\n度国税収納金整理資金受払計算書、昭和五十一\r\n年度政府関係機関決算書（第八十四回国会内閣\r\n提出）（継続案件）',
+        '○昭和五十一年度国有財産増減及び現在額総計算\r\n書（第八十四回国会内閣提出）（継続案件）',
+      ],
+    ],
+    [
+      'the ideographic zero as the mark (105814816X01719680516)',
+      [
+        '　〇理事の辞任及び補欠互選の件',
+        '　〇お年玉つき郵便葉書及び寄附金つき郵便葉書\r\n　等の発売並びに寄附金の処理に関する法律の一\r\n　部を改正する法律案（内閣提出、衆議院送付）',
+      ],
+    ],
+    ['● as the mark', ['●甲に関す\r\nる件', '●乙に関する件']],
+  ])('continues an item at its own margin for %s', (_, items) => {
+    expect(extractAgenda(listing('　　本日の会議に付した案件', items))).toEqual(extracted(items));
+  });
+
+  it.each([
+    [
+      'a 〇 line after a ○ item (115115206X01220010612)',
+      [
+        '○政府参考人の出席要求に関する件',
+        '〇債権管理回収業に関する特別措置法の一部を改\r\n　正する法律案（衆議院提出）',
+      ],
+    ],
+    [
+      'a 〇 line after a 〇 title that fills the column',
+      ['　〇お年玉つき郵便葉書及び寄附金つき郵便葉書', '　〇理事の辞任の件'],
+    ],
+    ['a printed number', ['○請願', '一、甲に関する請願', '第二号　乙に関する請願']],
+    ['a ○ or ● line at any indentation', ['○甲の件', '　　○乙の件', '　●丙の件', '●丁の件']],
+    [
+      'an unmarked line at a shallower margin than the marked item',
+      ['　閉会中審査に関する件', '　　○甲の件', '　乙の件'],
+    ],
+    ['every line when no item is marked', ['甲の件', '乙の件', '丙の件']],
+  ])('starts an item at %s', (_, items) => {
+    expect(extractAgenda(listing('　　本日の会議に付した案件', items))).toEqual(extracted(items));
+  });
+
+  it('leaves a 議事日程 entry that opens with ○ to the schedule rules', () => {
+    const entries = ['○甲法案\r\nに関する件', '第二　乙法案'];
+    const header = `議事日程　第一号\r\n${entries.join('\r\n')}\r\n${closingRule}`;
+    expect(extractAgenda(header)).toEqual(extracted(entries));
+  });
+});
+
 describe('pageAgenda', () => {
   it('pages extracted items, handles offset past end, and preserves unavailable metadata', () => {
     const agenda = extractAgenda(
@@ -989,6 +1499,82 @@ describe('agenda extraction cost', { timeout: 0 }, () => {
         return {
           header: `　議事日程　第一号\r\n${entries.text}${closingRule}\r\n　　〔会議を開くに至らなかった〕`,
           items: entries.count,
+        };
+      },
+    },
+    {
+      shape: 'one long line of nested brackets closed across a break',
+      build: (size: number) => ({
+        header: `本日の会議に付した案件\n　甲${'（'.repeat(size / 2)}\n　乙${'）'.repeat(size / 2)}\n　丙\n──`,
+        items: 2,
+      }),
+    },
+    {
+      shape: 'a bracket that opens on every line and never closes',
+      build: (size: number) => {
+        const rows = repeated('　甲（乙\n', size);
+        return { header: `本日の会議に付した案件\n${rows.text}──`, items: rows.count };
+      },
+    },
+    {
+      shape: 'breaks throughout inside one bracket that closes on the last line',
+      build: (size: number) => {
+        const rows = repeated('　乙の件\r\n', size / 2);
+        return {
+          header: `　議事日程　第一号\r\n　第一　甲（\r\n${rows.text}　丙）\r\n──\r\n○本日の会議に付した案件\r\n　丁（\r\n${rows.text}　丙）\r\n──`,
+          items: 1,
+        };
+      },
+    },
+    {
+      shape: 'brackets that open and close on alternate lines in a schedule',
+      build: (size: number) => {
+        const rows = repeated('　第一　甲（（\n　第二号）\n　第三号）\n', size);
+        return { header: `議事日程　第一号\n${rows.text}──`, items: rows.count };
+      },
+    },
+    {
+      shape: 'marked items that wrap to the margin throughout',
+      build: (size: number) => {
+        const rows = repeated('○甲に関す\r\nる件\r\n〇乙の件\r\n', size);
+        return { header: `本日の会議に付した案件\r\n${rows.text}──`, items: rows.count * 2 };
+      },
+    },
+    {
+      shape: 'one long run of zeros after a mark',
+      build: (size: number) => ({
+        header: `本日の会議に付した案件\n　一、甲の件\n○${'○'.repeat(size)}あ\n──`,
+        items: 2,
+      }),
+    },
+    {
+      shape: 'a long rule run before a near-heading',
+      build: (size: number) => ({
+        header: `本日の会議に付した案件\n　甲の件\n${'―'.repeat(size)}本日の委員会の案件\n──`,
+        items: 2,
+      }),
+    },
+    {
+      shape: 'a long spaced rule run before a heading',
+      build: (size: number) => ({
+        header: `${'―　・　'.repeat(size / 4)}―本日の会議に付した案件\n　甲の件\n──`,
+        items: 1,
+      }),
+    },
+    {
+      shape: 'near-headings behind a rule on every line',
+      build: (size: number) => {
+        const rows = repeated('　――本日の会議に出席した件\r\n', size);
+        return { header: `本日の会議に付した案件\r\n${rows.text}──`, items: rows.count };
+      },
+    },
+    {
+      shape: 'blank lines between a heading, its rule, and the first entry',
+      build: (size: number) => {
+        const blank = repeated('　\r\n', size / 2);
+        return {
+          header: `本日の会議に付した案件\r\n${blank.text}──\r\n${blank.text}○甲の件\r\n──`,
+          items: 1,
         };
       },
     },
