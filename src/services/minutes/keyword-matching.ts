@@ -37,34 +37,75 @@ const oldFormKanji = `
 const minutesVariants = '廰庁';
 /** NDL speech hits confirm these search equivalences in addition to the historical forms above. */
 const ndlVariants = '附付 邉辺 边辺 聯連 联連 连連 嶋島 嶌島 嶹島 㠀島 岛島';
+/** The dashes NDL reads as the long vowel mark. NFKC has already mapped － to - and ‑ to ‐ by this step. */
+const dashes = '-ー ‐ー ‒ー –ー —ー ―ー −ー ゠ー';
 const characterFolds = new Map(
   Array.from(
-    `${smallKana} ${oldFormKanji} ${minutesVariants} ${ndlVariants}`.matchAll(/(\S)(\S)/gu),
+    `${smallKana} ${oldFormKanji} ${minutesVariants} ${ndlVariants} ${dashes}`.matchAll(
+      /(\S)(\S)/gu,
+    ),
     ([, from, to]) => [from, to] as const,
   ),
 );
 
+/**
+ * Symbols of JIS X 0208 and JIS X 0213 that NDL ignores, in search terms and in the minutes. Each one
+ * was confirmed by a search that came back unfiltered. NDL searches other symbols as typed, such as 〓,
+ * ∑ and emoji, and publishes no list of them. A symbol missing here therefore counts as searched.
+ */
+const ignoredSymbols = `
+、。・゛゜￣〃〜‖…‥‘’“”〔〕〈〉《》「」『』【】≠≦≧∞∴♂♀′″℃￥☆★○●◎◇◆□■△▲▽▼※〒→←↑
+↓∈∋⊆⊇⊂⊃∪∩∧∨⇒⇔∀∃∠⊥⌒∂∇≡≒≪≫√∽∝∵∫∬‰♯♭♪†‡◯─│┌┐┘└├┬┤┴┼━┃┏┓┛┗┣┳
+┫┻╋┠┯┨┷┿┝┰┥┸╂￠￡￢∥･
+≅≈≶≷↔♮♫♬♩▷▶◁◀↗↘↖↙⇄⇨⇦⇧♧♣☖☗〠☎☀☁☂☃♨▱⎾⎿⏀⏁⏂⏃⏄⏅⏆⏇⏈⏉⏊⏋⏌⋚⋛✓⌘␣⏎◐◑
+◒◓‼⁇⁈⁉€˘˛˝˙‿˥˦˧˨˩˞⁑⁂〝〟∮∟⊿❖☞⇩⤴⤵⦿◉〽﹆﹅◦•∓♤♠♢♦♡♥℧⧺⧻⊄⊅⊊⊋∉∅∦⌅⌆
+⊕⊖⊗≢≃〖〗〘〙
+`;
+/** NDL also ignores the punctuation and symbols of Latin-1 and their full-width forms, dashes aside. */
+const punctuation = String.raw`[[[\p{P}\p{S}]&&[!-ÿ！-～]]--[\-－]]${ignoredSymbols.replace(/\s/gu, '')}`;
+const ignoredPunctuation = new RegExp(`[${punctuation}]`, 'gv');
+/** A voiced sound mark or Latin accent that NFC leaves uncomposed is ignored too. */
+const ignored = String.raw`${punctuation}\u0300-\u0304\u3099\u309A`;
+const ignoredCharacter = new RegExp(`[${ignored}]`, 'v');
+const searchedCharacter = new RegExp(`[^\\s${ignored}]`, 'v');
+
 function foldText(text: string): string {
   // The corresponding katakana letters and iteration marks are 0x60 code points higher.
   const kana = text
+    // Before NFKC, which would leave the letter of ℃ or the space of ゛ behind.
+    .replace(ignoredPunctuation, '')
     .normalize('NFKC')
     .replace(/[ぁ-ゖゝゞ]/gu, (character) => String.fromCharCode(character.charCodeAt(0) + 0x60))
     .normalize('NFC');
   let folded = '';
   for (const character of kana) {
+    const fold = characterFolds.get(character);
+    if (fold) folded += fold;
+    else if (ignoredCharacter.test(character)) continue;
     // Uppercase expansions handle forms such as sharp S and Greek iota subscript.
-    if (character === 'ı') folded += character;
+    else if (character === 'ı') folded += character;
     else if (character === 'ẞ') folded += 'ss';
-    else folded += characterFolds.get(character) ?? character.toUpperCase().toLowerCase();
+    else folded += character.toUpperCase().toLowerCase();
   }
   return folded;
 }
 
+/** Whether the text holds anything but whitespace and characters NDL is known to ignore. */
+export function isSearchable(text: string): boolean {
+  return searchedCharacter.test(text);
+}
+
+/** Japanese letters and their marks, with the dashes that stand for ー. */
+const japanese = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー\-－‐‑‒–—―−゠\u3099\u309A\uFF9E\uFF9F]`;
+const lineBreak = String.raw`\r?\n[ \t\u3000]*`;
+/** NDL reads across one line break and its indentation between Japanese characters or beside punctuation. */
+const softWrap = new RegExp(
+  `(?<=${japanese})${lineBreak}(?=${japanese})|(?<=[${punctuation}])${lineBreak}(?=\\S)|(?<=\\S)${lineBreak}(?=[${punctuation}])`,
+  'gv',
+);
+
 function foldSource(text: string, sourcePositions?: number[]): string {
-  // Only bridge a single CRLF or LF followed by horizontal indentation between Japanese characters.
-  const softWraps = text.matchAll(
-    /(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー][\u3099\u309A\uFF9E\uFF9F]?)\r?\n[ \t\u3000]*(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー])/gu,
-  );
+  const softWraps = text.matchAll(softWrap);
   let wrap = softWraps.next().value;
   let sourcePosition = 0;
   let foldedText = '';

@@ -250,6 +250,31 @@ it('extracts the historical heading in meeting search and keeps the rule outside
   });
 });
 
+it('opens the agenda window at an item NDL matched across punctuation and a line break', async () => {
+  const items = [
+    '○農業機械化促進法の一部を改正する法律案（内\r\n　閣提出、衆議院送付）',
+    '○基盤整備の促進に関する法律案（内閣提出\r\n　、衆議院送付）',
+  ];
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      ...page(1, 1),
+      speechRecord: [
+        { ...meeting, ...speech(0, `　　本日の会議に付した案件\r\n${items.join('\r\n')}`) },
+      ],
+    }),
+  );
+  const result = await finish(
+    runToolContract(searchMeetingsTool, {
+      keywords: '促進に関する法律案内閣提出衆議院送付',
+      agenda_limit: 1,
+    }),
+  );
+  expectSourceData(result);
+  expect(result.structuredContent).toMatchObject({
+    records: [{ agenda: { items: [items[1]], offset: 1, total_items: 2 } }],
+  });
+});
+
 it('extracts the older heading variant from a meeting text page starting after the header', async () => {
   const first = '　派遣委員の報告聽取に関する件';
   const second = '　閉会中審査事件の報告書に関する件';
