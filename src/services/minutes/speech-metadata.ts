@@ -21,6 +21,12 @@ export const SpeechMetadataSchema = z.object({
   speaker_group: z.string().nullable().describe('Speaker parliamentary group, if supplied.'),
   speaker_position: z.string().nullable().describe('Speaker position, if supplied.'),
   speaker_role: z.string().nullable().describe('Speaker role, if supplied.'),
+  speaker_label: z
+    .string()
+    .nullable()
+    .describe(
+      'Speaker tag as printed at the start of the speech, such as 政府参考人（小柳誠二君） or 平国務大臣, with the capacity the person spoke in where one is printed. Null for the order-zero record and for text without a printed tag.',
+    ),
   start_page: z
     .int()
     .nullable()
@@ -54,6 +60,9 @@ export const MeetingSpeechTextSchema = MeetingSpeechMetadataSchema.extend({
   text: z.string().nullable().describe('Verbatim NDL text, including an empty string or null.'),
 });
 
+/** The tag sits between an opening ○ and the first full-width space of the first printed line. */
+const speakerTag = /^○([^\r\n\u3000]+)\u3000/u;
+
 /** Map speech metadata and count code points without altering the source text. */
 export function toSpeechMetadata(record: NdlSpeech): z.infer<typeof SpeechMetadataSchema> {
   const text = record.speech ?? null;
@@ -66,6 +75,7 @@ export function toSpeechMetadata(record: NdlSpeech): z.infer<typeof SpeechMetada
     speaker_group: record.speakerGroup ?? null,
     speaker_position: record.speakerPosition ?? null,
     speaker_role: record.speakerRole ?? null,
+    speaker_label: record.speechOrder === 0 ? null : (speakerTag.exec(text ?? '')?.[1] ?? null),
     start_page: record.startPage || null,
     speech_url: record.speechURL,
     character_count: text === null ? null : Array.from(text).length,

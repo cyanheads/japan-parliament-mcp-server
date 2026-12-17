@@ -3,6 +3,7 @@ import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { getMeetingTool } from '@/mcp-server/tools/definitions/get-meeting.tool.js';
 import { searchSpeechesTool } from '@/mcp-server/tools/definitions/search-speeches.tool.js';
+import { toSpeechMetadata } from '@/services/minutes/speech-metadata.js';
 import { expectSourceData } from './result-assertions.js';
 
 beforeAll(() => {
@@ -100,6 +101,45 @@ it('preserves reported PDF pages and leaves missing pages unknown in each readin
   }
 });
 
+it.each([
+  [
+    'a title and name',
+    '○政府参考人（小柳誠二君）　お答え申し上げます。',
+    '政府参考人（小柳誠二君）',
+  ],
+  ['a surname and role', '○平国務大臣　お答え申し上げます。', '平国務大臣'],
+  [
+    'a name within a title',
+    '○山本（猛）委員長代理　次に、　お諮りします。',
+    '山本（猛）委員長代理',
+  ],
+  ['a tag alone on its line', '○円議員　\r\n　お答え申し上げます。', '円議員'],
+  [
+    'only the first of two tags',
+    '○委員長（鹿島俊雄君）　速記を\r\n　○森証人　はい。',
+    '委員長（鹿島俊雄君）',
+  ],
+  ['no full-width space on the first line', '○休憩\r\n　午後一時開会', null],
+  ['no full-width space before a bare line feed', '○休憩\n　午後一時開会', null],
+  ['no full-width space at all', '○質問いたします。', null],
+  ['nothing between the mark and the space', '○　質問いたします。', null],
+  ['an indented mark', '　○委員長（鹿島俊雄君）　速記を起こして。', null],
+  ['a different opening mark', '〇委員長（鹿島俊雄君）　速記を起こして。', null],
+  ['no opening mark', '質問いたします。　以上です。', null],
+  ['an empty text', '', null],
+  ['a null text', null, null],
+  ['no text', undefined, null],
+])('reads the printed speaker tag from text with %s', (_kind, text, label) => {
+  const row = (speechOrder: number) => ({
+    speechID: `121715254X01920250516_00${speechOrder}`,
+    speechOrder,
+    speechURL: 'https://kokkai.ndl.go.jp/',
+    speech: text,
+  });
+  expect(toSpeechMetadata(row(1)).speaker_label).toBe(label);
+  expect(toSpeechMetadata(row(0)).speaker_label).toBeNull();
+});
+
 it('retains verbatim NDL registration and update timestamps in outline and text modes and normalizes missing values to null', async () => {
   const issueID = '121715254X01920250516';
   const meeting = kokkaiMeeting({ issueID, session: 217, issue: '第19号', date: '2025-05-16' });
@@ -143,10 +183,21 @@ it('retains verbatim NDL registration and update timestamps in outline and text 
   vi.stubGlobal('fetch', fetch);
 
   const expectedAll = [
-    { speech_id: `${issueID}_000`, record_created_at: null, record_updated_at: null },
-    { speech_id: `${issueID}_001`, record_created_at: null, record_updated_at: null },
+    {
+      speech_id: `${issueID}_000`,
+      speaker_label: null,
+      record_created_at: null,
+      record_updated_at: null,
+    },
+    {
+      speech_id: `${issueID}_001`,
+      speaker_label: null,
+      record_created_at: null,
+      record_updated_at: null,
+    },
     {
       speech_id: `${issueID}_057`,
+      speaker_label: '議長（関口昌一君）',
       record_created_at: '2025-08-20 00:58:40',
       record_updated_at: '2025-08-20 10:25:44',
     },
@@ -237,7 +288,7 @@ it('keeps record timestamps off jpparl_search_speeches rows and makes strictly o
   const result = await settle(runToolContract(searchSpeechesTool, { issue_id: issueID }));
   expectSourceData(result);
   const { records } = searchSpeechesTool.output.parse(result.structuredContent);
-  expect(records).toHaveLength(1);
+  expect(records).toMatchObject([{ speaker_label: '議長（関口昌一君）' }]);
   expect(records[0]).not.toHaveProperty('record_created_at');
   expect(records[0]).not.toHaveProperty('record_updated_at');
   expect(fetch).toHaveBeenCalledTimes(1);
