@@ -5,6 +5,7 @@ import { MeetingMetadataSchema, toMeetingMetadata } from '@/services/minutes/mee
 import { SpeechBodySchema, toSpeechBody } from '@/services/minutes/speech-body.js';
 import { SpeechMetadataSchema, toSpeechMetadata } from '@/services/minutes/speech-metadata.js';
 import { searchSpeeches } from '@/services/ndl/ndl-client.js';
+import { roleInTagGuidance } from '@/services/reference/reference-data.js';
 import { formatKokkaiResult } from '../format-kokkai-result.js';
 import {
   appliedSchema,
@@ -13,6 +14,7 @@ import {
   pageShape,
   readAnnotations,
   speechInputSchema,
+  type TextFilters,
 } from '../search-filters.js';
 
 const counts = z
@@ -31,12 +33,12 @@ const speechRow = MeetingMetadataSchema.extend({
   body: SpeechBodySchema.describe('Original text or excerpt with its provenance.'),
 }).describe('One matching speech.');
 const filters = ['speaker', 'speaker_group', 'speaker_position'] as const;
-function emptyNotices(input: z.infer<typeof speechInputSchema>) {
+function emptyNotices(terms: TextFilters) {
   const notices = [
     'No matching speeches. Broaden the date or text filters in jpparl_search_speeches.',
   ];
   if (
-    [input.keywords, input.speaker].some(
+    [terms.keywords, terms.speaker].some(
       (term) =>
         term &&
         /\p{Script=Latin}/u.test(term) &&
@@ -46,15 +48,18 @@ function emptyNotices(input: z.infer<typeof speechInputSchema>) {
     notices.push(
       'Try Japanese keywords or a member’s Japanese name or hiragana reading in jpparl_search_speeches.',
     );
-  if (input.keywords && /[0-9０-９]/u.test(input.keywords))
+  if (terms.keywords && /[0-9０-９]/u.test(terms.keywords))
     notices.push(
       'Try printed kanji numerals in jpparl_search_speeches. See jpparl_list_reference with topic search_syntax.',
     );
-  if (input.speaker_group)
+  if (terms.speaker)
+    notices.push('Use the bare name in speaker, without 君, 氏, 議員 or an office title.');
+  if (terms.speaker_group)
     notices.push(
       'Use part of the official Japanese 会派 name. See jpparl_list_reference with topic search_syntax.',
     );
-  if (input.keywords)
+  if (terms.speaker_position) notices.push(roleInTagGuidance);
+  if (terms.keywords)
     notices.push(
       'To look for a bill or attendance in the sitting header, use jpparl_search_meetings.',
     );
@@ -115,7 +120,7 @@ export const searchSpeechesTool = tool('jpparl_search_speeches', {
     {
       reason: 'invalid_filter',
       code: JsonRpcErrorCode.ValidationError,
-      when: 'Invalid date or range, NDL 19011–19014, 19018–19019, 19025 or 19028 where attributable to caller filters',
+      when: 'Invalid date or range, a text filter holding only characters NDL ignores, NDL 19011–19014, 19018–19019, 19025 or 19028 where attributable to caller filters',
       recovery:
         'Check jpparl_list_reference with topic search_syntax and call jpparl_search_speeches with corrected filters.',
       thrownBy: 'service',
@@ -180,25 +185,25 @@ export const searchSpeechesTool = tool('jpparl_search_speeches', {
     {
       reason: 'upstream_response_invalid',
       code: JsonRpcErrorCode.ServiceUnavailable,
-      when: 'Bad success schema, unknown diagnostics, or rejection of server-generated controls such as 19005/19006/19027',
+      when: 'Bad success schema, a row outside the requested session, date or house, unknown diagnostics, or rejection of server-generated controls such as 19005/19006/19027',
       recovery: 'Use jpparl_search_speeches again when the source response is available.',
       thrownBy: 'service',
       retryable: false,
     },
   ],
   async handler(input, ctx) {
-    const { params, applied, notices, issueId } = makeSearch(input, 'speeches');
+    const { params, applied, terms, notices, issueId } = makeSearch(input, 'speeches');
     const page = await searchSpeeches(params, ctx.signal);
     const records = page.speechRecord.map((row) => ({
       ...toMeetingMetadata(row),
       ...toSpeechMetadata(row),
-      body: toSpeechBody(row.speech, input.include_full_text ?? false, applied.keywords),
+      body: toSpeechBody(row.speech, input.include_full_text ?? false, terms.keywords),
     }));
     const page_matches: Partial<
       Record<(typeof filters)[number], { value: string; count: number }[]>
     > = {};
     for (const key of filters) {
-      if (!input[key]) continue;
+      if (!terms[key]) continue;
       const occurrences = new Map<string, number>();
       for (const row of records) {
         const value = row[key];
@@ -207,7 +212,7 @@ export const searchSpeechesTool = tool('jpparl_search_speeches', {
       if (occurrences.size > 1)
         page_matches[key] = Array.from(occurrences, ([value, count]) => ({ value, count }));
     }
-    if (records.length === 0) notices.push(...emptyNotices(input));
+    if (records.length === 0) notices.push(...emptyNotices(terms));
     if (records.some((row) => row.ocr))
       notices.push('Check machine-read text against the source PDF when available.');
     return {
@@ -215,9 +220,9 @@ export const searchSpeechesTool = tool('jpparl_search_speeches', {
       applied: {
         ...applied,
         start: page.startRecord,
-        speaker: input.speaker,
-        speaker_group: input.speaker_group,
-        speaker_position: input.speaker_position,
+        speaker: terms.speaker,
+        speaker_group: terms.speaker_group,
+        speaker_position: terms.speaker_position,
         speaker_role: input.speaker_role,
         issue_id: issueId,
         include_full_text: input.include_full_text ?? false,

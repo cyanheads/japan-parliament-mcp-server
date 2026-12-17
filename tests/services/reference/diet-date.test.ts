@@ -5,6 +5,7 @@
 
 import { expect, it } from 'vitest';
 import { parseDietDate } from '@/services/reference/diet-date.js';
+import { expectLinearCost } from '../../helpers/linear-time.js';
 
 it.each([
   ['2025-01-01', '2025-01-01'],
@@ -25,6 +26,8 @@ it.each([
   ['昭和六十四年一月七日', '1989-01-07'],
   ['昭和22年5月20日', '1947-05-20'],
   ['㋿7年5月1日', '2025-05-01'],
+  ['𝟐𝟎𝟐𝟓年𝟏𝟐月𝟑𝟏日', '2025-12-31'],
+  [`令和 六十四年${' '.repeat(40)}十二月 三十一日`, '2082-12-31'],
   ['㍻31年4月30日', '2019-04-30'],
   ['㍼64年1月7日', '1989-01-07'],
 ])('reads %s as %s', (value, expected) => {
@@ -50,4 +53,27 @@ it.each([
   '',
 ])('rejects %j', (value) => {
   expect(parseDietDate(value)).toBeUndefined();
+});
+
+it('reads dates of up to 64 characters between surrounding spaces', () => {
+  const padded = (length: number) => `2025年${'5月1日'.padStart(length - 5)}`;
+  expect(padded(64)).toHaveLength(64);
+  expect(parseDietDate(padded(64))).toBe('2025-05-01');
+  expect(parseDietDate(`${' '.repeat(100)}${padded(64)}${' '.repeat(100)}`)).toBe('2025-05-01');
+  expect(parseDietDate(padded(65))).toBeUndefined();
+});
+
+it.each([
+  ['digits', '7'],
+  ['kanji', '年月'],
+  ['decomposed characters', '\u0301\u0316'],
+  ['half-width kana', 'ｶﾞ'],
+])('refuses a long run of %s in time linear in its length', (_kind, unit) => {
+  expectLinearCost((size) => {
+    const value = unit.repeat(size / unit.length);
+    expect(parseDietDate(value)).toBeUndefined();
+    return () => {
+      parseDietDate(value);
+    };
+  }, 4);
 });

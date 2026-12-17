@@ -51,13 +51,19 @@ function calendarDate(year: string, month: string, day: string) {
     : undefined;
 }
 
+/** Longer than any accepted date with its inner space padding, in UTF-16 units. */
+const longestDateUnits = 64;
+
 /**
  * Normalize a real Gregorian or era date to YYYY-MM-DD. Accepts YYYY-M-D, YYYY/M/D, YYYY年M月D日,
- * and <era><year>年<month>月<day>日, with full-width or kanji numerals. Invalid dates return undefined.
+ * and <era><year>年<month>月<day>日, with full-width or kanji numerals. Invalid dates, and values over 64
+ * characters between surrounding spaces, return undefined.
  */
 export function parseDietDate(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (trimmed.length > longestDateUnits) return;
   // NFKC folds full-width digits and separators, ideographic spaces, and the ligatures ㍼ ㍻ ㋿.
-  const date = value.normalize('NFKC').trim();
+  const date = trimmed.normalize('NFKC');
   const numeric = numericDate.exec(date);
   if (numeric?.[1] && numeric[3] && numeric[4])
     return calendarDate(numeric[1], numeric[3], numeric[4]);

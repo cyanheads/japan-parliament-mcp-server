@@ -1,7 +1,9 @@
 /** @fileoverview Public search filters and their normalized NDL query parameters. */
 import { z } from '@cyanheads/mcp-ts-core';
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
+import { isSearchable } from '@/services/minutes/keyword-matching.js';
 import { parseDietDate } from '@/services/reference/diet-date.js';
+import { roleInTagGuidance } from '@/services/reference/reference-data.js';
 
 export const ndlSource = { name: '国会会議録検索システム', url: 'https://kokkai.ndl.go.jp/' };
 export const sourceSchema = z
@@ -68,7 +70,7 @@ export const sharedInputs = {
     'Omit to search all houses. conference_committee, 両院 and 両院協議会 select all joint bicameral sittings. Add meeting_name "両院協議会" to find conference committees.',
   ),
   meeting_name: term.describe(
-    'Part of a Japanese sitting or committee name, or its hiragana reading (予算委員会 or よさんいいんかい). Spaces separate alternatives (OR).',
+    'Part of a Japanese sitting or committee name, or its hiragana reading (予算委員会 or よさんいいんかい). Write one name without a space, because spaces separate alternatives (OR).',
   ),
   from: term.describe(
     'Inclusive first date as YYYY-MM-DD, YYYY/M/D, YYYY年M月D日, or a Japanese era date such as 令和7年5月1日.',
@@ -111,18 +113,18 @@ export const speechInputs = {
   ...sharedInputs,
   limit: limitInput(defaultLimits.speeches),
   speaker: term.describe(
-    'Part of a Japanese speaker name, or a member’s hiragana reading (石破茂 or いしばしげる). Spaces separate alternatives (OR).',
+    'Part of a Japanese speaker name, or a member’s hiragana reading (石破茂 or いしばしげる). Write one name without a space, because spaces separate alternatives (OR).',
   ),
   speaker_group: term.describe(
     'Part of the official Japanese parliamentary group (会派) name, such as 自由民主党.',
   ),
   speaker_position: term.describe(
-    'Part of the speaker’s Japanese office or affiliation, such as 内閣総理大臣.',
+    `Part of the speaker’s Japanese office or affiliation, such as 内閣総理大臣. ${roleInTagGuidance}`,
   ),
   speaker_role: optionalFilter(
     z.union([z.enum(['証人', '参考人', '公述人']).describe('Japanese speaker role.'), blankField]),
   ).describe(
-    '証人 (sworn witness), 参考人 (invited unsworn witness), or 公述人 (public hearing speaker). Omit to include every speaker.',
+    `証人 (sworn witness), 参考人 (invited unsworn witness), or 公述人 (public hearing speaker). Omit to include every speaker. ${roleInTagGuidance}`,
   ),
   issue_id: optionalId('issue').describe(
     'Sitting ID of 21 ASCII letters or digits from either search tool, to search within one sitting.',
@@ -209,6 +211,77 @@ function canonicalHouse(value: z.infer<typeof house> | '' | undefined) {
       return value;
   }
 }
+
+const textFilters = [
+  'keywords',
+  'meeting_name',
+  'speaker',
+  'speaker_group',
+  'speaker_position',
+] as const;
+export type TextFilters = { [field in (typeof textFilters)[number]]?: string | undefined };
+
+const operators = ['AND', 'OR', 'NOT'];
+/** Three letters of up to two UTF-16 units each, the longest spelling NFKC turns into an operator. */
+const longestOperatorUnits = 6;
+function isOperator(term: string) {
+  return term.length <= longestOperatorUnits && operators.includes(term.normalize('NFKC'));
+}
+
+/**
+ * Half-width marks, each followed by the full-width form NDL reads as punctuation. It cuts the query
+ * at a half-width #, fails on the other ASCII marks here, and searches ｡ ｢ ｣ ､ literally. Every ASCII
+ * mark left out already matches the same records as its full-width form.
+ */
+const fullWidthForms = new Map(
+  Array.from(
+    '#＃ &＆ +＋ =＝ %％ \\＼ {｛ }｝ ｡。 ｢「 ｣」 ､、'.matchAll(/(\S)(\S)/gu),
+    ([, half, full]) => [half, full] as const,
+  ),
+);
+
+/** Check the text filters and return each one as it is sent to NDL. */
+function searchTerms(input: TextFilters): TextFilters {
+  const words = input.keywords?.split(/\s+/u);
+  const given = { ...input, keywords: words?.join(' ') };
+  if (textFilters.some((field) => /["＂]/u.test(given[field] ?? '')) || words?.some(isOperator)) {
+    throw validationError(
+      'Quoted phrases and Boolean operators are unsupported. Separate AND terms with spaces and search alternatives separately.',
+      { reason: 'unsupported_keyword_syntax' },
+    );
+  }
+  const terms: TextFilters = {};
+  for (const field of textFilters) {
+    const value = given[field];
+    if (value === undefined) continue;
+    const term = Array.from(value, (mark) => fullWidthForms.get(mark) ?? mark).join('');
+    if (!isSearchable(term))
+      throw validationError(
+        `${field} has nothing to search for, because NDL ignores its punctuation and symbols. Add letters, kanji, kana or digits.`,
+        { reason: 'invalid_filter' },
+      );
+    terms[field] = term;
+  }
+  return terms;
+}
+
+/** Longest list of alternatives a notice spells out. applied carries every list in full. */
+const namedAlternativesLength = 80;
+/** Name the alternatives when NDL splits a name, which it does only at half- and full-width spaces. */
+function alternativesNotice(field: 'speaker' | 'meeting_name', value: string | undefined) {
+  const names = [...new Set(value?.split(/[ \u3000]/u).filter((name) => isSearchable(name)))];
+  if (names.length < 2) return [];
+  const list = names.join(' or ');
+  const searched =
+    list.length <= namedAlternativesLength
+      ? list
+      : `any of the ${names.length} names in applied.${field}`;
+  return [
+    `${field} searched for ${searched}, because spaces separate alternatives. To search for one name, write it without a space.`,
+  ];
+}
+
+/** Turn the public filters into an NDL query, the filters to report as applied, and their notices. */
 export function makeSearch(
   input: z.infer<typeof speechInputSchema>,
   mode: 'speeches' | 'meetings',
@@ -229,37 +302,23 @@ export function makeSearch(
       { reason: 'invalid_filter' },
     );
   }
-  const keywords = input.keywords?.split(/\s+/u).join(' ');
-  if (
-    [keywords, input.meeting_name, input.speaker, input.speaker_group, input.speaker_position].some(
-      (value) => value && /["＂]/u.test(value),
-    ) ||
-    keywords
-      ?.normalize('NFKC')
-      .split(/\s+/u)
-      .some((value) => ['AND', 'OR', 'NOT'].includes(value))
-  ) {
-    throw validationError(
-      'Quoted phrases and Boolean operators are unsupported. Separate AND terms with spaces and search alternatives separately.',
-      { reason: 'unsupported_keyword_syntax' },
-    );
-  }
+  const terms = searchTerms(input);
   const issueId = input.issue_id && validId(input.issue_id, 'issue');
   const normalizedHouse = canonicalHouse(input.house);
   const params = new URLSearchParams();
   const filters = {
-    any: keywords,
+    any: terms.keywords,
     nameOfHouse: normalizedHouse && houseNames[normalizedHouse],
-    nameOfMeeting: input.meeting_name,
+    nameOfMeeting: terms.meeting_name,
     from,
     until,
     sessionFrom: input.session_from,
     sessionTo: input.session_to,
     issueFrom: input.issue_from,
     issueTo: input.issue_to,
-    speaker: input.speaker,
-    speakerPosition: input.speaker_position,
-    speakerGroup: input.speaker_group,
+    speaker: terms.speaker,
+    speakerPosition: terms.speaker_position,
+    speakerGroup: terms.speaker_group,
     speakerRole: input.speaker_role,
     issueID: issueId,
   };
@@ -273,19 +332,19 @@ export function makeSearch(
     );
   const start = input.start ?? 1;
   const limit = Math.min(input.limit ?? defaultLimits[mode], 100);
-  if (keywords) params.set('searchRange', mode === 'speeches' ? '本文' : '冒頭');
+  if (terms.keywords) params.set('searchRange', mode === 'speeches' ? '本文' : '冒頭');
   if (input.closing_only) params.set('closing', 'true');
   params.set('startRecord', String(start));
   params.set('maximumRecords', String(limit));
-  const keywordScope: 'speech_body' | 'meeting_header' | null = keywords
+  const keywordScope: 'speech_body' | 'meeting_header' | null = terms.keywords
     ? mode === 'speeches'
       ? 'speech_body'
       : 'meeting_header'
     : null;
   const applied = {
-    keywords,
+    keywords: terms.keywords,
     house: normalizedHouse,
-    meeting_name: input.meeting_name,
+    meeting_name: terms.meeting_name,
     from,
     until,
     session_from: input.session_from,
@@ -297,7 +356,10 @@ export function makeSearch(
     limit,
     keyword_scope: keywordScope,
   };
-  const notices =
-    input.limit !== undefined && input.limit > limit ? [clampedNotice(input.limit)] : [];
-  return { params, applied, notices, issueId };
+  const notices = [
+    ...(input.limit !== undefined && input.limit > limit ? [clampedNotice(input.limit)] : []),
+    ...alternativesNotice('speaker', terms.speaker),
+    ...alternativesNotice('meeting_name', terms.meeting_name),
+  ];
+  return { params, applied, terms, notices, issueId };
 }

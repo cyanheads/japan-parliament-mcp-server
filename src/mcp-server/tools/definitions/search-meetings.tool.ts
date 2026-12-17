@@ -57,7 +57,7 @@ export const searchMeetingsTool = tool('jpparl_search_meetings', {
     {
       reason: 'invalid_filter',
       code: JsonRpcErrorCode.ValidationError,
-      when: 'Invalid date or range, NDL 19011–19014, 19018–19019, 19025 or 19028 where attributable to caller filters',
+      when: 'Invalid date or range, a text filter holding only characters NDL ignores, NDL 19011–19014, 19018–19019, 19025 or 19028 where attributable to caller filters',
       recovery:
         'Check jpparl_list_reference with topic search_syntax and call jpparl_search_meetings with corrected filters.',
       thrownBy: 'service',
@@ -114,7 +114,7 @@ export const searchMeetingsTool = tool('jpparl_search_meetings', {
     {
       reason: 'upstream_response_invalid',
       code: JsonRpcErrorCode.ServiceUnavailable,
-      when: 'Bad success schema, unknown diagnostics, or rejection of server-generated controls such as 19005/19006/19027',
+      when: 'Bad success schema, a row outside the requested session, date or house, unknown diagnostics, or rejection of server-generated controls such as 19005/19006/19027',
       recovery: 'Use jpparl_search_meetings again when the source response is available.',
       thrownBy: 'service',
       retryable: false,

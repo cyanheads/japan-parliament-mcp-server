@@ -79,6 +79,35 @@ it.each(['houses', 'search_syntax'] as const)(
   },
 );
 
+it.each([
+  ['speaker', 'Write one name without a space, because spaces separate OR alternatives.'],
+  ['meeting_name', 'Write one name without a space, because spaces separate OR alternatives.'],
+  [
+    'speaker_position',
+    'To find them, leave both filters out, add the role to keywords and confirm it in speaker_label.',
+  ],
+])('explains how to write %s in search_syntax', async (field, rule) => {
+  const result = await runToolContract(listReferenceTool, { topic: 'search_syntax' });
+  expectSourceData(result);
+  expect(result.structuredContent).toMatchObject({
+    data: {
+      rules: expect.arrayContaining([{ field, rule: expect.stringContaining(rule) }]),
+    },
+  });
+});
+
+it('says which half-width marks are searched in full width', async () => {
+  const result = await runToolContract(listReferenceTool, { topic: 'search_syntax' });
+  expectSourceData(result);
+  expect(result.structuredContent).toMatchObject({
+    data: {
+      notes: expect.arrayContaining([
+        expect.stringMatching(/# & \+ = % \\ \{ \} ｡ ｢ ｣ ､.*full-width/u),
+      ]),
+    },
+  });
+});
+
 it('describes the last search page using the effective limit', async () => {
   const result = await runToolContract(listReferenceTool, { topic: 'search_syntax' });
   expectSourceData(result);

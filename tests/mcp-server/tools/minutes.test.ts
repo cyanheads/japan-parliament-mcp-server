@@ -4,12 +4,15 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { getMeetingTool } from '@/mcp-server/tools/definitions/get-meeting.tool.js';
 import { searchMeetingsTool } from '@/mcp-server/tools/definitions/search-meetings.tool.js';
 import { searchSpeechesTool } from '@/mcp-server/tools/definitions/search-speeches.tool.js';
+import { makeSearch } from '@/mcp-server/tools/search-filters.js';
+import { expectLinearCost } from '../../helpers/linear-time.js';
 import { expectSourceData, resultText } from './result-assertions.js';
 
 const issueID = '121905261X00120251101';
 const meetingURL = `https://kokkai.ndl.go.jp/#/${issueID}`;
 const pdfURL = 'https://kokkai.ndl.go.jp/minutes/pdf/sample.pdf';
 const fetch = vi.fn<typeof globalThis.fetch>();
+const textFilters = ['keywords', 'meeting_name', 'speaker', 'speaker_group', 'speaker_position'];
 const head =
   '　○本日の会議に付した案件：\r\n　○第一号議案\r\n　　（提出者）\r\n　一、第二号議案\r\n午後一時開議\r\n　発言本文';
 
@@ -78,8 +81,9 @@ async function settle<T>(operation: Promise<T>): Promise<T> {
 
 it('maps speech filters and continues a complete 100-hit source page', async () => {
   const original = `${'前'.repeat(145)}ＡＢＣ${'𠮷'.repeat(495)}`;
+  const joint = { ...meeting(), nameOfHouse: '両院' };
   const hits = Array.from({ length: 100 }, (_, index) => ({
-    ...meeting(),
+    ...joint,
     ...speech(index + 1, index === 0 ? original : null),
     speaker: index === 0 ? '山田太郎' : '山田花子',
     speakerGroup: '日本会',
@@ -91,7 +95,7 @@ it('maps speech filters and continues a complete 100-hit source page', async () 
     .mockResolvedValueOnce(
       Response.json({
         ...counts(101, 1, 101),
-        speechRecord: [{ ...meeting(), ...speech(101, '') }],
+        speechRecord: [{ ...joint, ...speech(101, '') }],
       }),
     );
   const filters = {
@@ -146,7 +150,11 @@ it('maps speech filters and continues a complete 100-hit source page', async () 
         { value: '山田花子', count: 99 },
       ],
     },
-    notices: ['limit 200 was reduced to 100, the per-call maximum.'],
+    notices: [
+      'limit 200 was reduced to 100, the per-call maximum.',
+      'speaker searched for 山田 or やまだ, because spaces separate alternatives. To search for one name, write it without a space.',
+      'meeting_name searched for 予算 or 決算, because spaces separate alternatives. To search for one name, write it without a space.',
+    ],
   });
   const { records, next_start: start } = searchSpeechesTool.output.parse(first.structuredContent);
   expect(records).toHaveLength(100);
@@ -266,6 +274,238 @@ it('returns ordered search guidance for a zero-result envelope that omits rows',
       expect.stringContaining('jpparl_search_meetings'),
     ],
   });
+
+  fetch.mockResolvedValueOnce(Response.json(counts(0, 0)));
+  const everyFilter = await settle(
+    runToolContract(searchSpeechesTool, {
+      keywords: 'Example １',
+      speaker: '石破　茂君',
+      speaker_group: '日本会',
+      speaker_position: '政府参考人',
+      limit: 101,
+    }),
+  );
+  expectSourceData(everyFilter);
+  expect(everyFilter.structuredContent).toMatchObject({
+    total: 0,
+    notices: [
+      expect.stringContaining('limit 101'),
+      expect.stringContaining('speaker searched for 石破 or 茂君,'),
+      expect.stringContaining('No matching speeches'),
+      expect.stringContaining('Try Japanese keywords'),
+      expect.stringContaining('printed kanji numerals'),
+      'Use the bare name in speaker, without 君, 氏, 議員 or an office title.',
+      expect.stringContaining('official Japanese 会派'),
+      'A speech by a 政府参考人 or current 国務大臣 names that role in its speaker tag, not in speaker_position or speaker_role. To find them, leave both filters out, add the role to keywords and confirm it in speaker_label.',
+      expect.stringContaining('jpparl_search_meetings'),
+    ],
+  });
+});
+
+const marks = '#&+=%\\{}｡｢｣､';
+const widened = '＃＆＋＝％＼｛｝。「」、';
+
+it('searches and reports misread half-width marks in full width in every speech text filter', async () => {
+  const row = { ...meeting(), session: 217, nameOfMeeting: '予算委員会' };
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      ...counts(2, 2),
+      speechRecord: [
+        { ...row, ...speech(1, `${'前'.repeat(600)}Ｒ＆Ｄ`), speaker: '石破茂' },
+        { ...row, ...speech(2, '発言'), speaker: '石破茂一' },
+      ],
+    }),
+  );
+  const result = await settle(
+    runToolContract(searchSpeechesTool, {
+      keywords: `R&D ${marks}`,
+      meeting_name: `予算${marks}`,
+      speaker: `石破${marks}`,
+      speaker_group: `自由${marks}`,
+      speaker_position: `大臣${marks}`,
+      session_from: 217,
+    }),
+  );
+  expectSourceData(result);
+  expect(Object.fromEntries(request().searchParams)).toMatchObject({
+    any: `R＆D ${widened}`,
+    nameOfMeeting: `予算${widened}`,
+    speaker: `石破${widened}`,
+    speakerGroup: `自由${widened}`,
+    speakerPosition: `大臣${widened}`,
+    sessionFrom: '217',
+  });
+  expect(result.structuredContent).toMatchObject({
+    applied: {
+      keywords: `R＆D ${widened}`,
+      meeting_name: `予算${widened}`,
+      speaker: `石破${widened}`,
+      speaker_group: `自由${widened}`,
+      speaker_position: `大臣${widened}`,
+      session_from: 217,
+    },
+    records: [{ body: { kind: 'excerpt', basis: 'match' } }, { body: { basis: 'opening' } }],
+    page_matches: {
+      speaker: [
+        { value: '石破茂', count: 1 },
+        { value: '石破茂一', count: 1 },
+      ],
+    },
+    notices: [],
+  });
+});
+
+it('searches and reports misread half-width marks in full width in both meeting text filters', async () => {
+  fetch.mockResolvedValueOnce(Response.json(counts(0, 0)));
+  const result = await settle(
+    runToolContract(searchMeetingsTool, {
+      keywords: `予算${marks}`,
+      meeting_name: `委員会${marks}`,
+    }),
+  );
+  expectSourceData(result);
+  expect(Object.fromEntries(request().searchParams)).toMatchObject({
+    any: `予算${widened}`,
+    nameOfMeeting: `委員会${widened}`,
+  });
+  expect(result.structuredContent).toMatchObject({
+    applied: { keywords: `予算${widened}`, meeting_name: `委員会${widened}` },
+  });
+});
+
+it.each([
+  ['speech', searchSpeechesTool],
+  ['meeting', searchMeetingsTool],
+])('refuses a %s page with rows from outside the requested session', async (_kind, tool) => {
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      ...counts(1, 1),
+      speechRecord: [{ ...meeting(), session: 222, ...speech(0, head) }],
+    }),
+  );
+  const result = await settle(
+    runToolContract(tool, { keywords: '範囲外検証語', session_from: 217 }),
+  );
+  expect(result).toMatchObject({
+    isError: true,
+    structuredContent: {
+      error: { data: { reason: 'upstream_response_invalid', retryable: false } },
+    },
+  });
+  expect(resultText(result)).toContain('upstream_response_invalid');
+});
+
+it.each(['・ 予算委員会', '予算委員会 ・', '㈱', '〇', '々', '-', '－', '〓', '℉', '😀', 'ﾞ'])(
+  'accepts %j, which holds something NDL searches, in every text filter',
+  (value) => {
+    for (const field of textFilters) {
+      const { params, notices } = makeSearch({ [field]: value }, 'speeches');
+      expect([...params.values()]).toContain(value);
+      expect(notices).toEqual([]);
+    }
+  },
+);
+
+it.each(['・', '、。', '*', '％', '℃', '─', '゛', '#', '｢｣', '・ ＆　※'])(
+  'refuses %j, which holds nothing to search for, in every text filter',
+  (value) => {
+    for (const field of textFilters) {
+      expect(() => makeSearch({ [field]: value, session_from: 217 }, 'speeches')).toThrow(
+        expect.objectContaining({
+          message: `${field} has nothing to search for, because NDL ignores its punctuation and symbols. Add letters, kanji, kana or digits.`,
+          data: { reason: 'invalid_filter' },
+        }),
+      );
+    }
+  },
+);
+
+it.each([
+  ['speaker', '石破 茂', ['石破', '茂']],
+  ['speaker', '石破　 茂 ・', ['石破', '茂']],
+  ['meeting_name', '予算 委員会 決算', ['予算', '委員会', '決算']],
+  [
+    'meeting_name',
+    '政治改革に関する特別委員会 東日本大震災復興特別委員会',
+    ['政治改革に関する特別委員会', '東日本大震災復興特別委員会'],
+  ],
+] as const)('names the alternatives a space makes of %s %j', (field, value, names) => {
+  expect(makeSearch({ [field]: value }, 'speeches').notices).toEqual([
+    `${field} searched for ${names.join(' or ')}, because spaces separate alternatives. To search for one name, write it without a space.`,
+  ]);
+});
+
+it.each(['石破茂', '石破茂 ・', '石破\u00a0茂', '石破\t茂', '石破茂 石破茂'])(
+  'reads %j as one name',
+  (value) => {
+    for (const field of ['speaker', 'meeting_name'])
+      expect(makeSearch({ [field]: value }, 'speeches').notices).toEqual([]);
+  },
+);
+
+it('leaves spaces in the other text filters without a notice', () => {
+  for (const field of ['keywords', 'speaker_group', 'speaker_position'])
+    expect(makeSearch({ [field]: '予算 委員会' }, 'speeches').notices).toEqual([]);
+});
+
+it('counts a long list of alternatives and points to the applied filter', () => {
+  const names = Array.from({ length: 60 }, (_, index) => `議員${index}`);
+  expect(makeSearch({ speaker: names.join(' ') }, 'speeches').notices).toEqual([
+    'speaker searched for any of the 60 names in applied.speaker, because spaces separate alternatives. To search for one name, write it without a space.',
+  ]);
+});
+
+it('explains a spaced meeting name on a page with sittings', async () => {
+  fetch.mockResolvedValueOnce(
+    Response.json({ ...counts(1, 1), speechRecord: [{ ...meeting(), ...speech(0, head) }] }),
+  );
+  const result = await settle(
+    runToolContract(searchMeetingsTool, { meeting_name: '予算 委員会', limit: 101 }),
+  );
+  expectSourceData(result);
+  expect(result.structuredContent).toMatchObject({
+    returned: 1,
+    applied: { meeting_name: '予算 委員会' },
+    notices: [
+      expect.stringContaining('limit 101'),
+      expect.stringContaining('meeting_name searched for 予算 or 委員会,'),
+    ],
+  });
+});
+
+it.each([
+  ['Japanese text', '予算'],
+  ['Latin letters', 'ab'],
+  ['half-width kana', 'ｶﾞ'],
+  ['decomposed characters', '\u0301\u0316'],
+  ['punctuation', '・、'],
+  ['separate terms', '予 '],
+])('checks a long %s filter in time linear in its length', (_kind, unit) => {
+  expectLinearCost((size) => {
+    const value = `予${unit.repeat(size)}`.slice(0, size).trim();
+    const search = () => makeSearch({ keywords: value, speaker: value }, 'speeches');
+    expect(search().applied.keywords).toHaveLength(value.length);
+    return search;
+  }, 4);
+});
+
+it('refuses a long value with nothing to search for in time linear in its length', () => {
+  expectLinearCost((size) => {
+    const speaker = '・'.repeat(size);
+    return () =>
+      expect(() => makeSearch({ speaker }, 'speeches')).toThrow(
+        'speaker has nothing to search for',
+      );
+  }, 4);
+});
+
+it('sends other half-width marks, and operator letters inside a longer term, as typed', async () => {
+  fetch.mockResolvedValueOnce(Response.json(counts(0, 0)));
+  const keywords = "予!$'()*,-./:;<>?@[]^_`|~算案 and ORDER ＮＯＴＥ";
+  const result = await settle(runToolContract(searchSpeechesTool, { keywords }));
+  expectSourceData(result);
+  expect(request().searchParams.get('any')).toBe(keywords);
+  expect(result.structuredContent).toMatchObject({ applied: { keywords } });
 });
 
 it.each([
@@ -275,8 +515,19 @@ it.each([
     'Japanese keyword',
   ],
   [{ keywords: '法案 ＯＲ 予算' }, 'unsupported_keyword_syntax', 'space-separated Japanese terms'],
+  [{ keywords: '𝐍𝐎𝐓 予算' }, 'unsupported_keyword_syntax', 'space-separated Japanese terms'],
+  [{ speaker: '＂石破茂＂' }, 'unsupported_keyword_syntax', 'space-separated Japanese terms'],
   [{ keywords: '予'.repeat(230) }, 'encoded_query_too_long', 'Shorten the Japanese terms'],
+  [{ keywords: '・', session_from: 217 }, 'invalid_filter', 'letters, kanji, kana or digits'],
+  [{ meeting_name: '、。', session_from: 217 }, 'invalid_filter', 'search_syntax'],
+  [{ speaker: '#', keywords: '予算' }, 'invalid_filter', 'speaker has nothing to search for'],
+  [{ keywords: '"・"' }, 'unsupported_keyword_syntax', 'space-separated Japanese terms'],
   [{ from: '平成31年5月1日' }, 'invalid_filter', 'search_syntax'],
+  [
+    { from: `令和7年${' '.repeat(100)}5月1日` },
+    'invalid_filter',
+    'from must be a real date, as YYYY-MM-DD or a Japanese era date',
+  ],
   [{ from: '2025-02-30' }, 'invalid_filter', 'search_syntax'],
   [{ until: '2025/2/30' }, 'invalid_filter', 'until must be a real date'],
   [{ issue_from: 5, issue_to: 1 }, 'invalid_filter', 'search_syntax'],
@@ -651,6 +902,26 @@ it.each([
     expect(search.structuredContent).toMatchObject({
       records: [{ agenda: { ...agenda, offset: searchOffset, items: items.slice(searchOffset) } }],
     });
+  },
+);
+
+it.each(['keywords', 'meeting_name'])(
+  'refuses a sitting search whose %s has nothing to search for before asking NDL',
+  async (field) => {
+    const result = await runToolContract(searchMeetingsTool, { [field]: '・', session_from: 217 });
+    expect(result).toMatchObject({
+      isError: true,
+      structuredContent: {
+        error: {
+          data: {
+            reason: 'invalid_filter',
+            recovery: { hint: expect.stringContaining('jpparl_search_meetings') },
+          },
+        },
+      },
+    });
+    expect(resultText(result)).toContain(`${field} has nothing to search for,`);
+    expect(fetch).not.toHaveBeenCalled();
   },
 );
 

@@ -13,6 +13,10 @@ const ndlHelpUrl = 'https://kokkai.ndl.go.jp/help.html';
 const jointSittings =
   'conference_committee, 両院 and 両院協議会 select all joint bicameral sittings, including party leaders’ debates (国家基本政策委員会合同審査会). Add meeting_name "両院協議会" to find conference committees.';
 
+/** Where to find the roles NDL prints in a speech but leaves out of its speaker fields. */
+export const roleInTagGuidance =
+  'A speech by a 政府参考人 or current 国務大臣 names that role in its speaker tag, not in speaker_position or speaker_role. To find them, leave both filters out, add the role to keywords and confirm it in speaker_label.';
+
 /** The three official house filters and their accepted aliases. */
 export const housesReference = {
   topic: 'houses' as const,
@@ -102,17 +106,20 @@ export const searchSyntaxReference = {
       },
       {
         field: 'speaker',
-        rule: 'Use a name substring or a legislator’s hiragana reading. Separate OR alternatives with spaces.',
+        rule: 'Use a name substring or a legislator’s hiragana reading. Write one name without a space, because spaces separate OR alternatives.',
       },
       {
         field: 'meeting_name',
-        rule: 'Use an official meeting name, a substring, or a hiragana reading. Separate OR alternatives with spaces.',
+        rule: 'Use an official meeting name, a substring, or a hiragana reading. Write one name without a space, because spaces separate OR alternatives.',
       },
       {
         field: 'speaker_group',
         rule: 'Use a substring of the official parliamentary group name (会派).',
       },
-      { field: 'speaker_position', rule: 'Use a substring of the speaker’s title.' },
+      {
+        field: 'speaker_position',
+        rule: `Use a substring of the speaker’s title. ${roleInTagGuidance}`,
+      },
       {
         field: 'house',
         rule: `Omit house to search the entire corpus. ${jointSittings}`,
@@ -145,6 +152,7 @@ export const searchSyntaxReference = {
     notes: [
       'jpparl_search_speeches needs at least one search filter. jpparl_search_meetings with no filters returns the newest sitting headers.',
       'NDL generally folds letter case, full- and half-width characters, hiragana and katakana, small and regular kana, and variant kanji. Use printed kanji numerals for numbers in remarks, such as 三十名.',
+      'Half-width # & + = % \\ { } ｡ ｢ ｣ ､ in keywords, speaker, speaker_group, speaker_position and meeting_name are searched and returned in applied as their full-width forms. NDL ignores most punctuation and symbols, and a filter holding nothing else is rejected.',
       'Use jpparl_search_meetings to discover historical and special committee names.',
     ],
     help_url: ndlHelpUrl,

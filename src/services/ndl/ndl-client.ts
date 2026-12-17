@@ -18,6 +18,7 @@ import {
 } from './ndl-diagnostics.js';
 import {
   type NdlMeeting,
+  type NdlSpeechHit,
   type NdlSpeechPage,
   ndlMeetingPage,
   ndlSpeechPage,
@@ -97,6 +98,29 @@ function queryUrl(endpoint: SourceData['endpoint'], params: URLSearchParams): UR
     });
   }
   return url;
+}
+
+/** NDL labels the joint sittings it selects for 両院協議会 as 両院. */
+const houseLabels = new Map([['両院協議会', '両院']]);
+
+/** Whether the row lies inside the query's own filters, so one NDL dropped cannot pass as a match. */
+function answersQuery(row: NdlSpeechHit, query: URLSearchParams): boolean {
+  const issueId = query.get('issueID');
+  const speechNumber = query.get('speechNumber');
+  const house = query.get('nameOfHouse');
+  const from = query.get('from');
+  const until = query.get('until');
+  // One endpoint alone selects that exact session.
+  const firstSession = query.get('sessionFrom') ?? query.get('sessionTo');
+  const lastSession = query.get('sessionTo') ?? firstSession;
+  return (
+    (issueId === null || row.issueID === issueId) &&
+    (speechNumber === null || row.speechOrder === Number(speechNumber)) &&
+    (house === null || row.nameOfHouse === (houseLabels.get(house) ?? house)) &&
+    (firstSession === null || row.session >= Number(firstSession)) &&
+    (lastSession === null || row.session <= Number(lastSession)) &&
+    (!row.date || ((from === null || row.date >= from) && (until === null || row.date <= until)))
+  );
 }
 
 function pause(ms: number, signal: AbortSignal): Promise<void> {
@@ -182,15 +206,7 @@ async function runAttempt(endpoint: SourceData['endpoint'], url: URL, signal: Ab
           ) {
             throw invalidResponse();
           }
-          const issueId = url.searchParams.get('issueID');
-          const speechNumber = url.searchParams.get('speechNumber');
-          if (
-            page.data.speechRecord.some(
-              (row) =>
-                (issueId !== null && row.issueID !== issueId) ||
-                (speechNumber !== null && row.speechOrder !== Number(speechNumber)),
-            )
-          ) {
+          if (!page.data.speechRecord.every((row) => answersQuery(row, url.searchParams))) {
             throw invalidResponse();
           }
           return {

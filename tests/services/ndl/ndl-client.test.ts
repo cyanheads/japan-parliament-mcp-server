@@ -429,6 +429,96 @@ it.each([
   });
 });
 
+function speechPage(...rows: Partial<ReturnType<typeof speechRow> & { date: string | null }>[]) {
+  return {
+    ...emptyPage,
+    numberOfRecords: rows.length,
+    numberOfReturn: rows.length,
+    speechRecord: rows.map((row, index) => ({ ...speechRow(index + 1), ...row })),
+  };
+}
+
+const may = { from: '2025-05-01', until: '2025-05-31' };
+it.each([
+  {
+    selected: 'a session range',
+    filters: { sessionFrom: '217', sessionTo: '219' },
+    inside: [{ session: 217 }, { session: 218 }, { session: 219 }],
+    outside: [{ session: 216 }, { session: 220 }],
+  },
+  {
+    selected: 'a first session alone',
+    filters: { sessionFrom: '217' },
+    inside: [{ session: 217 }],
+    outside: [{ session: 216 }, { session: 218 }],
+  },
+  {
+    selected: 'a last session alone',
+    filters: { sessionTo: '217' },
+    inside: [{ session: 217 }],
+    outside: [{ session: 216 }, { session: 218 }],
+  },
+  {
+    selected: 'a date range',
+    filters: may,
+    inside: [{ date: '2025-05-01' }, { date: '2025-05-31' }, { date: null }, {}],
+    outside: [{ date: '2025-04-30' }, { date: '2025-06-01' }],
+  },
+  {
+    selected: 'a first date alone',
+    filters: { from: may.from },
+    inside: [{ date: '2025-05-01' }, { date: '2026-12-11' }, { date: null }],
+    outside: [{ date: '2025-04-30' }],
+  },
+  {
+    selected: 'a last date alone',
+    filters: { until: may.until },
+    inside: [{ date: '2025-05-31' }, { date: '1947-05-20' }, { date: null }],
+    outside: [{ date: '2025-06-01' }],
+  },
+  {
+    selected: 'the House of Representatives',
+    filters: { nameOfHouse: '衆議院' },
+    inside: [{ nameOfHouse: '衆議院' }],
+    outside: [{ nameOfHouse: '参議院' }, { nameOfHouse: '両院' }],
+  },
+  {
+    selected: 'joint sittings',
+    filters: { nameOfHouse: '両院協議会' },
+    inside: [{ nameOfHouse: '両院' }],
+    outside: [{ nameOfHouse: '衆議院' }, { nameOfHouse: '参議院' }],
+  },
+  {
+    selected: 'no session, date or house',
+    filters: {},
+    inside: [
+      { session: 1, date: '1947-05-20', nameOfHouse: '両院' },
+      { session: 222, date: null, nameOfHouse: '参議院' },
+    ],
+    outside: [],
+  },
+])('checks every row of a page against $selected', async ({ filters, inside, outside }) => {
+  fetch.mockResolvedValueOnce(json(speechPage(...inside)));
+  await expect(search({ any: '範囲内', ...filters })).resolves.toMatchObject({
+    numberOfReturn: inside.length,
+  });
+  for (const [index, row] of outside.entries()) {
+    const query = { any: `範囲外${index}`, ...filters };
+    fetch.mockResolvedValueOnce(json(speechPage(...inside, row)));
+    const refused = search(query).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(await refused, JSON.stringify(row)).toMatchObject({
+      data: { reason: 'upstream_response_invalid', retryable: false },
+    });
+    // The refused page was not cached, so the same query reaches NDL again.
+    fetch.mockResolvedValueOnce(json(speechPage(...inside)));
+    const repaired = search(query);
+    await vi.advanceTimersByTimeAsync(3_000);
+    await expect(repaired).resolves.toMatchObject({ numberOfReturn: inside.length });
+  }
+  expect(fetch).toHaveBeenCalledTimes(1 + outside.length * 2);
+});
+
 it('serves a page over the UTF-8 cache budget and fetches it again on the next call', async () => {
   const speech = '予算'.repeat(6 * 1024 * 1024);
   fetch.mockImplementationOnce(async () =>
