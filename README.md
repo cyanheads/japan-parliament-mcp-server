@@ -45,7 +45,7 @@ Minutes of Japan's National Diet in the original Japanese, from the [National Di
 ### `jpparl_search_speeches` <sub>tool</sub>
 
 - Filters: `keywords` (Japanese terms, space-separated AND, matched in the speech text), `speaker`, `speaker_group`, `speaker_position`, `speaker_role`, `meeting_name`, `house`, `issue_id`, `from` / `until` (YYYY-MM-DD, YYYY/M/D, YYYY年M月D日, or an era date such as `昭和22年5月20日`), and session or issue numbers. At least one is required; `closing_only` narrows another filter to sittings held while the Diet was out of session.
-- Each record carries `speech_id`, sitting and speaker metadata, and `body`. An excerpt contains up to 480 code points near a local keyword match or from the opening when there is no local match. Use `include_full_text: true` for the whole speech. When a speaker, group, or position filter matches more than one value on the page, `page_matches` counts each.
+- Each record carries `speech_id`, sitting and speaker metadata, and `body`. `speaker_label` is the speaker tag as printed, such as `政府参考人（小柳誠二君）`. An excerpt contains up to 480 code points near a local keyword match or from the opening when there is no local match. Use `include_full_text: true` for the whole speech. When a speaker, group, or position filter matches more than one value on the page, `page_matches` counts each.
 - Up to 100 records per page (default 10), newest sitting first. Pass `next_start` back as `start` with the same filters and `limit`. To read the oldest dated matches, request `start = max(1, total - applied.limit + 1)` after the first nonempty search.
 
 ---
@@ -60,7 +60,7 @@ Minutes of Japan's National Diet in the original Japanese, from the [National Di
 
 ### `jpparl_get_meeting` <sub>tool</sub>
 
-- Pass an `issue_id` for a speaker outline, 50 rows per page by default. Each row carries `speech_id`, `speech_order`, speaker fields, `character_count`, and NDL's `record_created_at` and `record_updated_at` timestamps. Add `include_text: true` for the original text, 10 rows by default. Both modes accept `limit` up to 100. To continue, pass `next_order` as `start_order` with the same issue, mode, and limit.
+- Pass an `issue_id` for a speaker outline, 50 rows per page by default. Each row carries `speech_id`, `speech_order`, speaker fields including the printed `speaker_label`, `character_count`, and NDL's `record_created_at` and `record_updated_at` timestamps. Add `include_text: true` for the original text, 10 rows by default. Both modes accept `limit` up to 100. To continue, pass `next_order` as `start_order` with the same issue, mode, and limit.
 - Agenda items page independently of speeches. Set `agenda_limit` (default 50) and pass `agenda.next_offset` as `agenda_offset` to continue. Start at offset 0 for the full agenda in print order.
 - A `speech_id` opens a text page starting at that speech. To read the question before an answer, use its `issue_id`, set `include_text: true`, and start at an earlier speech order from the outline. Pass exactly one ID.
 - A well-formed ID with no matching record returns `found: false`, a `reason` (`meeting_not_found`, `speech_not_found`, `order_not_found`), and `guidance` for finding the sitting or speech order.
@@ -88,7 +88,7 @@ NDL-specific:
 Agent-friendly output:
 
 - Provenance in every result: `source` names 国会会議録検索システム, records carry `meeting_url`, `speech_url`, and `pdf_url` when NDL supplies one, and excerpts and extracted agendas carry `edited_by` so an agent can tell server-cut text from the source
-- Effective-query echo: `applied` returns the normalized filters (Gregorian dates, canonical `house`, `keyword_scope`) with the `start` and `limit` actually used, and `notices` explain empty pages, reduced limits, and OCR records
+- Effective-query echo: `applied` returns the normalized filters (Gregorian dates, canonical `house`, `keyword_scope`) with the `start` and `limit` actually used, and `notices` explain empty pages, reduced limits, names split at a space, and OCR records
 - Lookup misses as data: `jpparl_get_meeting` answers a missing sitting or speech with `found: false` and a typed `reason`; failures carry typed reasons such as `invalid_filter`, `stale_start`, and `upstream_busy`
 - Lossless text: `content[]` carries the same JSON as `structuredContent`, keeping CRLF line breaks, full-width spaces, empty strings, and nulls, followed by the source links
 
